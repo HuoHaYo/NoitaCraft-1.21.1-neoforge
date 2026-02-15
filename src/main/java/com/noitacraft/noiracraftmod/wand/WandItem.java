@@ -6,6 +6,7 @@ import java.util.function.Supplier;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.player.Player;
@@ -13,6 +14,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 public class WandItem extends Item {
     private final Supplier<WandProperties> propertiesSupplier;
@@ -26,6 +28,14 @@ public class WandItem extends Item {
     @SuppressWarnings("unchecked")
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
+
+        if (player.isShiftKeyDown()) {
+            if (!level.isClientSide && player instanceof ServerPlayer serverPlayer) {
+                openWandEditor(serverPlayer, stack, hand);
+            }
+            return InteractionResultHolder.success(stack);
+        }
+
         WandData wandData = getWandData(stack);
 
         if (wandData.canCast(10)) {
@@ -48,6 +58,10 @@ public class WandItem extends Item {
             }
             return InteractionResultHolder.fail(stack);
         }
+    }
+
+    private void openWandEditor(ServerPlayer player, ItemStack wandStack, InteractionHand hand) {
+        player.openMenu(new WandEditorMenuProvider(wandStack, hand));
     }
 
     @Override
@@ -80,6 +94,10 @@ public class WandItem extends Item {
                 .withStyle(ChatFormatting.LIGHT_PURPLE));
         tooltipComponents.add(Component.literal("Spread: " + String.format("%.1f", data.spread()) + "°")
                 .withStyle(ChatFormatting.LIGHT_PURPLE));
+
+        tooltipComponents.add(Component.literal(""));
+        tooltipComponents.add(Component.literal("Shift + Right-click to edit spells")
+                .withStyle(ChatFormatting.GRAY));
     }
 
     @Override

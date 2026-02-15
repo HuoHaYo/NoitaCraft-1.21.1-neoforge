@@ -4,6 +4,7 @@ import com.noitacraft.noiracraftmod.NoitaCraft;
 
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -18,6 +19,16 @@ public class ModDataComponents {
                 .persistent(WandData.CODEC)
                 .networkSynchronized(WandData.STREAM_CODEC)
                 .build());
+
+    @SuppressWarnings("unchecked")
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<WandSpellInventory>> WAND_SPELLS =
+        DATA_COMPONENTS.register("wand_spells",
+            () -> {
+                DataComponentType.Builder<WandSpellInventory> builder = DataComponentType.builder();
+                builder.persistent(WandSpellInventory.CODEC);
+                builder.networkSynchronized(WandSpellInventory.STREAM_CODEC);
+                return builder.build();
+            });
 
     public static void register(IEventBus eventBus) {
         DATA_COMPONENTS.register(eventBus);

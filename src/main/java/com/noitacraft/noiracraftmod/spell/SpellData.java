@@ -1,0 +1,141 @@
+package com.noitacraft.noiracraftmod.spell;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+
+public record SpellData(
+    String id,
+    SpellType type,
+    int manaCost,
+    int castDelay,
+    int rechargeTime,
+    int uses,
+    int maxUses,
+    float spread,
+    int spellCount,
+    boolean isUnlimited
+) {
+    public static final Codec<SpellData> CODEC = RecordCodecBuilder.create(instance ->
+        instance.group(
+            Codec.STRING.fieldOf("id").forGetter(SpellData::id),
+            Codec.STRING.xmap(SpellType::valueOf, SpellType::name).fieldOf("type").forGetter(SpellData::type),
+            Codec.INT.fieldOf("manaCost").forGetter(SpellData::manaCost),
+            Codec.INT.fieldOf("castDelay").forGetter(SpellData::castDelay),
+            Codec.INT.fieldOf("rechargeTime").forGetter(SpellData::rechargeTime),
+            Codec.INT.fieldOf("uses").forGetter(SpellData::uses),
+            Codec.INT.fieldOf("maxUses").forGetter(SpellData::maxUses),
+            Codec.FLOAT.fieldOf("spread").forGetter(SpellData::spread),
+            Codec.INT.fieldOf("spellCount").forGetter(SpellData::spellCount),
+            Codec.BOOL.fieldOf("isUnlimited").forGetter(SpellData::isUnlimited)
+        ).apply(instance, SpellData::new)
+    );
+
+    public static final StreamCodec<ByteBuf, SpellData> STREAM_CODEC = StreamCodec.of(
+        (buf, data) -> {
+            ByteBufCodecs.STRING_UTF8.encode(buf, data.id);
+            buf.writeInt(data.type.ordinal());
+            buf.writeInt(data.manaCost);
+            buf.writeInt(data.castDelay);
+            buf.writeInt(data.rechargeTime);
+            buf.writeInt(data.uses);
+            buf.writeInt(data.maxUses);
+            buf.writeFloat(data.spread);
+            buf.writeInt(data.spellCount);
+            buf.writeBoolean(data.isUnlimited);
+        },
+        buf -> new SpellData(
+            ByteBufCodecs.STRING_UTF8.decode(buf),
+            SpellType.values()[buf.readInt()],
+            buf.readInt(),
+            buf.readInt(),
+            buf.readInt(),
+            buf.readInt(),
+            buf.readInt(),
+            buf.readFloat(),
+            buf.readInt(),
+            buf.readBoolean()
+        )
+    );
+
+    public SpellData withUses(int newUses) {
+        return new SpellData(id, type, manaCost, castDelay, rechargeTime, newUses, maxUses, spread, spellCount, isUnlimited);
+    }
+
+    public boolean hasUses() {
+        return isUnlimited || uses > 0;
+    }
+
+    public SpellData consumeUse() {
+        if (isUnlimited) return this;
+        return withUses(Math.max(0, uses - 1));
+    }
+
+    public static Builder builder(String id, SpellType type) {
+        return new Builder(id, type);
+    }
+
+    public static class Builder {
+        private final String id;
+        private final SpellType type;
+        private int manaCost = 10;
+        private int castDelay = 0;
+        private int rechargeTime = 0;
+        private int uses = -1;
+        private int maxUses = -1;
+        private float spread = 0.0f;
+        private int spellCount = 1;
+        private boolean isUnlimited = true;
+
+        public Builder(String id, SpellType type) {
+            this.id = id;
+            this.type = type;
+        }
+
+        public Builder manaCost(int manaCost) {
+            this.manaCost = manaCost;
+            return this;
+        }
+
+        public Builder castDelay(int castDelay) {
+            this.castDelay = castDelay;
+            return this;
+        }
+
+        public Builder rechargeTime(int rechargeTime) {
+            this.rechargeTime = rechargeTime;
+            return this;
+        }
+
+        public Builder uses(int uses) {
+            this.uses = uses;
+            this.maxUses = uses;
+            this.isUnlimited = false;
+            return this;
+        }
+
+        public Builder spread(float spread) {
+            this.spread = spread;
+            return this;
+        }
+
+        public Builder spellCount(int spellCount) {
+            this.spellCount = spellCount;
+            return this;
+        }
+
+        public Builder unlimited() {
+            this.isUnlimited = true;
+            this.uses = -1;
+            this.maxUses = -1;
+            return this;
+        }
+
+        public SpellData build() {
+            return new SpellData(id, type, manaCost, castDelay, rechargeTime, uses, maxUses, spread, spellCount, isUnlimited);
+        }
+    }
+}

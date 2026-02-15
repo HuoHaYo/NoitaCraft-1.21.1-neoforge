@@ -9,6 +9,20 @@
   "item.noitacraft.shuffle_wand": "乱序法杖",
   "item.noitacraft.magic_missile_wand": "魔法飞弹法杖",
 
+  "item.noitacraft.spark_bolt": "火花弹",
+  "item.noitacraft.healing_circle": "治疗之环",
+  "item.noitacraft.light_modifier": "光",
+  "item.noitacraft.critical_hit": "暴击",
+  "item.noitacraft.homing_short": "短距追踪",
+  "item.noitacraft.double_cast": "双重释放",
+  "item.noitacraft.water": "水",
+  "item.noitacraft.alpha": "阿尔法",
+  "item.noitacraft.split_in_two": "一分为二",
+  "item.noitacraft.wand_refresh": "魔杖刷新",
+  "item.noitacraft.torch": "火把",
+
+  "container.noitacraft.wand_editor": "法杖编辑器",
+
   "noitacraft.configuration.title": "NoitaCraft配置",
   "noitacraft.configuration.section.noitacraft.common.toml": "NoitaCraft配置",
   "noitacraft.configuration.section.noitacraft.common.toml.title": "NoitaCraft配置",

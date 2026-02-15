@@ -1,6 +1,12 @@
 package com.noitacraft.noiracraftmod;
 
+import com.noitacraft.noiracraftmod.wand.ModMenuTypes;
+import com.noitacraft.noiracraftmod.wand.WandEditorMenu;
+import com.noitacraft.noiracraftmod.wand.WandEditorScreen;
+
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.MenuScreens;
+import net.minecraft.world.inventory.MenuType;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
@@ -10,22 +16,31 @@ import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 
-// This class will not load on dedicated servers. Accessing client side code from here is safe.
 @Mod(value = NoitaCraft.MODID, dist = Dist.CLIENT)
-// You can use EventBusSubscriber to automatically register all static methods in the class annotated with @SubscribeEvent
-@EventBusSubscriber(modid = NoitaCraft.MODID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = NoitaCraft.MODID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
 public class NoitaCraftClient {
     public NoitaCraftClient(ModContainer container) {
-        // Allows NeoForge to create a config screen for this mod's configs.
-        // The config screen is accessed by going to the Mods screen > clicking on your mod > clicking on config.
-        // Do not forget to add translations for your config options to the en_us.json file.
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
     }
 
     @SubscribeEvent
     static void onClientSetup(FMLClientSetupEvent event) {
-        // Some client setup code
         NoitaCraft.LOGGER.info("HELLO FROM CLIENT SETUP");
         NoitaCraft.LOGGER.info("MINECRAFT NAME >> {}", Minecraft.getInstance().getUser().getName());
+        
+        event.enqueueWork(NoitaCraftClient::registerScreens);
+    }
+    
+    @SuppressWarnings("unchecked")
+    private static void registerScreens() {
+        MenuType<WandEditorMenu> menuType = ModMenuTypes.WAND_EDITOR.get();
+        MenuScreens.ScreenConstructor<WandEditorMenu, WandEditorScreen> factory = WandEditorScreen::new;
+        try {
+            var method = MenuScreens.class.getDeclaredMethod("register", MenuType.class, MenuScreens.ScreenConstructor.class);
+            method.setAccessible(true);
+            method.invoke(null, menuType, factory);
+        } catch (Exception e) {
+            NoitaCraft.LOGGER.error("Failed to register wand editor screen", e);
+        }
     }
 }

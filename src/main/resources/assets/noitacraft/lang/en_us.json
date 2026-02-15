@@ -9,6 +9,20 @@
   "item.noitacraft.shuffle_wand": "Shuffle Wand",
   "item.noitacraft.magic_missile_wand": "Magic Missile Wand",
 
+  "item.noitacraft.spark_bolt": "Spark Bolt",
+  "item.noitacraft.healing_circle": "Healing Circle",
+  "item.noitacraft.light_modifier": "Light",
+  "item.noitacraft.critical_hit": "Critical Hit",
+  "item.noitacraft.homing_short": "Homing Short",
+  "item.noitacraft.double_cast": "Double Cast",
+  "item.noitacraft.water": "Water",
+  "item.noitacraft.alpha": "Alpha",
+  "item.noitacraft.split_in_two": "Split in Two",
+  "item.noitacraft.wand_refresh": "Wand Refresh",
+  "item.noitacraft.torch": "Torch",
+
+  "container.noitacraft.wand_editor": "Wand Editor",
+
   "noitacraft.configuration.title": "NoitaCraft Configs",
   "noitacraft.configuration.section.noitacraft.common.toml": "NoitaCraft Configs",
   "noitacraft.configuration.section.noitacraft.common.toml.title": "NoitaCraft Configs",
