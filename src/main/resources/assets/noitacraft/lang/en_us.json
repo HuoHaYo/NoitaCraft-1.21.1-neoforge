@@ -1,0 +1,19 @@
+{
+  "itemGroup.noitacraft": "NoitaCraft",
+  "block.noitacraft.example_block": "Example Block",
+  "item.noitacraft.example_item": "Example Item",
+
+  "item.noitacraft.basic_wand": "Basic Wand",
+  "item.noitacraft.bomb_wand": "Bomb Wand",
+  "item.noitacraft.rapid_fire_wand": "Rapid Fire Wand",
+  "item.noitacraft.shuffle_wand": "Shuffle Wand",
+  "item.noitacraft.magic_missile_wand": "Magic Missile Wand",
+
+  "noitacraft.configuration.title": "NoitaCraft Configs",
+  "noitacraft.configuration.section.noitacraft.common.toml": "NoitaCraft Configs",
+  "noitacraft.configuration.section.noitacraft.common.toml.title": "NoitaCraft Configs",
+  "noitacraft.configuration.items": "Item List",
+  "noitacraft.configuration.logDirtBlock": "Log Dirt Block",
+  "noitacraft.configuration.magicNumberIntroduction": "Magic Number Text",
+  "noitacraft.configuration.magicNumber": "Magic Number"
+}

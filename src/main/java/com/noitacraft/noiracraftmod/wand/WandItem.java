@@ -1,0 +1,109 @@
+package com.noitacraft.noiracraftmod.wand;
+
+import java.util.List;
+import java.util.function.Supplier;
+
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.level.Level;
+
+public class WandItem extends Item {
+    private final Supplier<WandProperties> propertiesSupplier;
+
+    public WandItem(Properties properties, Supplier<WandProperties> propertiesSupplier) {
+        super(properties);
+        this.propertiesSupplier = propertiesSupplier;
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        ItemStack stack = player.getItemInHand(hand);
+        WandData wandData = getWandData(stack);
+
+        if (wandData.canCast(10)) {
+            WandData newData = wandData.consumeMana(10);
+            DataComponentType<WandData> type = (DataComponentType<WandData>) ModDataComponents.WAND_DATA.get();
+            stack.set(type, newData);
+
+            if (!level.isClientSide) {
+                player.sendSystemMessage(Component.literal("Cast spell! Mana: " + newData.currentMana() + "/" + newData.manaMax()));
+            }
+
+            return InteractionResultHolder.success(stack);
+        } else {
+            if (!level.isClientSide) {
+                if (wandData.currentMana() < 10) {
+                    player.sendSystemMessage(Component.literal("Not enough mana!"));
+                } else {
+                    player.sendSystemMessage(Component.literal("Wand is recharging..."));
+                }
+            }
+            return InteractionResultHolder.fail(stack);
+        }
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {
+        super.appendHoverText(stack, context, tooltipComponents, tooltipFlag);
+
+        WandData data = getWandData(stack);
+
+        tooltipComponents.add(Component.literal(""));
+        tooltipComponents.add(Component.literal("=== Wand Properties ===").withStyle(ChatFormatting.GOLD));
+
+        tooltipComponents.add(Component.literal("Shuffle: " + (data.shuffle() ? "Yes" : "No"))
+                .withStyle(data.shuffle() ? ChatFormatting.RED : ChatFormatting.GREEN));
+        tooltipComponents.add(Component.literal("Spells per Cast: " + data.spellsPerCast())
+                .withStyle(ChatFormatting.AQUA));
+        tooltipComponents.add(Component.literal("Cast Delay: " + data.castDelay() + " ticks")
+                .withStyle(ChatFormatting.YELLOW));
+        tooltipComponents.add(Component.literal("Recharge Time: " + data.rechargeTime() + " ticks")
+                .withStyle(ChatFormatting.YELLOW));
+
+        tooltipComponents.add(Component.literal(""));
+        tooltipComponents.add(Component.literal("Mana: " + data.currentMana() + "/" + data.manaMax())
+                .withStyle(ChatFormatting.BLUE));
+        tooltipComponents.add(Component.literal("Mana Charge Speed: " + data.manaChargeSpeed() + "/tick")
+                .withStyle(ChatFormatting.BLUE));
+
+        tooltipComponents.add(Component.literal(""));
+        tooltipComponents.add(Component.literal("Capacity: " + data.capacity() + " spells")
+                .withStyle(ChatFormatting.LIGHT_PURPLE));
+        tooltipComponents.add(Component.literal("Spread: " + String.format("%.1f", data.spread()) + "°")
+                .withStyle(ChatFormatting.LIGHT_PURPLE));
+    }
+
+    @Override
+    public boolean isFoil(ItemStack stack) {
+        return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    public WandData getWandData(ItemStack stack) {
+        DataComponentType<WandData> type = (DataComponentType<WandData>) ModDataComponents.WAND_DATA.get();
+        WandData data = stack.get(type);
+        if (data == null) {
+            WandProperties props = propertiesSupplier.get();
+            data = WandData.fromProperties(props);
+            stack.set(type, data);
+        }
+        return data;
+    }
+
+    @SuppressWarnings("unchecked")
+    public void tickWand(ItemStack stack) {
+        DataComponentType<WandData> type = (DataComponentType<WandData>) ModDataComponents.WAND_DATA.get();
+        WandData data = getWandData(stack);
+        WandData newData = data.tick();
+        stack.set(type, newData);
+    }
+}

@@ -1,0 +1,19 @@
+{
+  "itemGroup.noitacraft": "NoitaCraft",
+  "block.noitacraft.example_block": "示例方块",
+  "item.noitacraft.example_item": "示例物品",
+
+  "item.noitacraft.basic_wand": "基础法杖",
+  "item.noitacraft.bomb_wand": "炸弹法杖",
+  "item.noitacraft.rapid_fire_wand": "速射法杖",
+  "item.noitacraft.shuffle_wand": "乱序法杖",
+  "item.noitacraft.magic_missile_wand": "魔法飞弹法杖",
+
+  "noitacraft.configuration.title": "NoitaCraft配置",
+  "noitacraft.configuration.section.noitacraft.common.toml": "NoitaCraft配置",
+  "noitacraft.configuration.section.noitacraft.common.toml.title": "NoitaCraft配置",
+  "noitacraft.configuration.items": "物品列表",
+  "noitacraft.configuration.logDirtBlock": "记录泥土方块",
+  "noitacraft.configuration.magicNumberIntroduction": "魔法数字文本",
+  "noitacraft.configuration.magicNumber": "魔法数字"
+}
