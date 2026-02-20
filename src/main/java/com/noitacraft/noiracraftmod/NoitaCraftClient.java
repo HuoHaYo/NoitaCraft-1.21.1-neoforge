@@ -1,5 +1,7 @@
 package com.noitacraft.noiracraftmod;
 
+import com.noitacraft.noiracraftmod.client.SpellProjectileRenderer;
+import com.noitacraft.noiracraftmod.entity.ModEntities;
 import com.noitacraft.noiracraftmod.wand.ModMenuTypes;
 import com.noitacraft.noiracraftmod.wand.WandEditorMenu;
 import com.noitacraft.noiracraftmod.wand.WandEditorScreen;
@@ -13,6 +15,7 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 
@@ -29,6 +32,11 @@ public class NoitaCraftClient {
         NoitaCraft.LOGGER.info("MINECRAFT NAME >> {}", Minecraft.getInstance().getUser().getName());
         
         event.enqueueWork(NoitaCraftClient::registerScreens);
+    }
+    
+    @SubscribeEvent
+    static void registerEntityRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerEntityRenderer(ModEntities.SPELL_PROJECTILE.get(), SpellProjectileRenderer::new);
     }
     
     @SuppressWarnings("unchecked")

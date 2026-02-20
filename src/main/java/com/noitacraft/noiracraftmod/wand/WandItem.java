@@ -3,9 +3,13 @@ package com.noitacraft.noiracraftmod.wand;
 import java.util.List;
 import java.util.function.Supplier;
 
+import com.noitacraft.noiracraftmod.spell.SpellCaster;
+import com.noitacraft.noiracraftmod.spell.SpellCaster.CastResult;
+
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
@@ -14,7 +18,6 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 public class WandItem extends Item {
     private final Supplier<WandProperties> propertiesSupplier;
@@ -38,26 +41,38 @@ public class WandItem extends Item {
 
         WandData wandData = getWandData(stack);
 
-        if (wandData.canCast(10)) {
-            WandData newData = wandData.consumeMana(10);
-            DataComponentType<WandData> type = (DataComponentType<WandData>) ModDataComponents.WAND_DATA.get();
-            stack.set(type, newData);
-
+        if (!wandData.canCast(0)) {
             if (!level.isClientSide) {
-                player.sendSystemMessage(Component.literal("Cast spell! Mana: " + newData.currentMana() + "/" + newData.manaMax()));
-            }
-
-            return InteractionResultHolder.success(stack);
-        } else {
-            if (!level.isClientSide) {
-                if (wandData.currentMana() < 10) {
-                    player.sendSystemMessage(Component.literal("Not enough mana!"));
+                if (wandData.currentCastDelay() > 0) {
+                    player.sendSystemMessage(Component.literal("Wand is on cooldown...").withStyle(ChatFormatting.YELLOW));
                 } else {
-                    player.sendSystemMessage(Component.literal("Wand is recharging..."));
+                    player.sendSystemMessage(Component.literal("Not enough mana!").withStyle(ChatFormatting.RED));
                 }
             }
             return InteractionResultHolder.fail(stack);
         }
+
+        if (!level.isClientSide && level instanceof ServerLevel serverLevel) {
+            CastResult result = SpellCaster.castSpell(serverLevel, player, stack, wandData);
+            
+            if (result.success) {
+                WandData newData = wandData.consumeMana(result.manaUsed)
+                    .withCastDelay(result.castDelay)
+                    .withRechargeTime(result.rechargeTime);
+                
+                DataComponentType<WandData> type = (DataComponentType<WandData>) ModDataComponents.WAND_DATA.get();
+                stack.set(type, newData);
+                
+                player.getCooldowns().addCooldown(this, result.castDelay);
+                
+                player.sendSystemMessage(Component.literal("Cast spell! Mana: " + newData.currentMana() + "/" + newData.manaMax())
+                    .withStyle(ChatFormatting.GREEN));
+            } else if (result.message != null) {
+                player.sendSystemMessage(Component.literal(result.message).withStyle(ChatFormatting.RED));
+            }
+        }
+
+        return InteractionResultHolder.success(stack);
     }
 
     private void openWandEditor(ServerPlayer player, ItemStack wandStack, InteractionHand hand) {
@@ -96,7 +111,7 @@ public class WandItem extends Item {
                 .withStyle(ChatFormatting.LIGHT_PURPLE));
 
         tooltipComponents.add(Component.literal(""));
-        tooltipComponents.add(Component.literal("Shift + Right-click to edit spells")
+        tooltipComponents.add(Component.literal("Right-click to cast, Shift+Right-click to edit")
                 .withStyle(ChatFormatting.GRAY));
     }
 

@@ -142,7 +142,7 @@ public record WandData(
     }
 
     public boolean canCast(int manaCost) {
-        return currentMana >= manaCost && currentCastDelay <= 0 && currentRechargeTime <= 0;
+        return currentMana >= manaCost && currentCastDelay <= 0;
     }
 
     public WandData consumeMana(int cost) {

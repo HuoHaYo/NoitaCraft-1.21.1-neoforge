@@ -3,6 +3,7 @@ package com.noitacraft.noiracraftmod;
 import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
+import com.noitacraft.noiracraftmod.entity.ModEntities;
 import com.noitacraft.noiracraftmod.spell.ModSpellComponents;
 import com.noitacraft.noiracraftmod.spell.ModSpells;
 import com.noitacraft.noiracraftmod.wand.ModDataComponents;
@@ -21,7 +22,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
-import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.Mod;
@@ -85,6 +85,7 @@ public class NoitaCraft {
         ModSpells.SPELLS.register(modEventBus);
         ModSpellComponents.register(modEventBus);
         ModMenuTypes.register(modEventBus);
+        ModEntities.register(modEventBus);
 
         NeoForge.EVENT_BUS.register(this);
         modEventBus.addListener(this::addCreative);
