@@ -55,8 +55,10 @@ public class WandItem extends Item {
         if (!level.isClientSide && level instanceof ServerLevel serverLevel) {
             CastResult result = SpellCaster.castSpell(serverLevel, player, stack, wandData);
             
+            WandData newData = wandData.withLastCastStatus(result.status);
+            
             if (result.success) {
-                WandData newData = wandData.consumeMana(result.manaUsed)
+                newData = newData.consumeMana(result.manaUsed)
                     .withCastDelay(result.castDelay)
                     .withRechargeTime(result.rechargeTime);
                 
@@ -69,6 +71,9 @@ public class WandItem extends Item {
                     .withStyle(ChatFormatting.GREEN));
             } else if (result.message != null) {
                 player.sendSystemMessage(Component.literal(result.message).withStyle(ChatFormatting.RED));
+            } else {
+                DataComponentType<WandData> type = (DataComponentType<WandData>) ModDataComponents.WAND_DATA.get();
+                stack.set(type, newData);
             }
         }
 

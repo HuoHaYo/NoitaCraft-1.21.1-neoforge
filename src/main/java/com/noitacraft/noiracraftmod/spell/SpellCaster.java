@@ -1,7 +1,10 @@
 package com.noitacraft.noiracraftmod.spell;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedList;
 import java.util.List;
+import java.util.Queue;
 import java.util.Random;
 
 import com.noitacraft.noiracraftmod.entity.SpellProjectileEntity;
@@ -17,28 +20,73 @@ import net.minecraft.world.phys.Vec3;
 public class SpellCaster {
     private static final Random random = new Random();
 
+    public enum CastStatus {
+        INVALID,
+        PARTIAL,
+        COMPLETE
+    }
+
     public static class CastResult {
         public final boolean success;
         public final int manaUsed;
         public final int castDelay;
         public final int rechargeTime;
         public final String message;
+        public final CastStatus status;
 
-        public CastResult(boolean success, int manaUsed, int castDelay, int rechargeTime, String message) {
+        public CastResult(boolean success, int manaUsed, int castDelay, int rechargeTime, String message, CastStatus status) {
             this.success = success;
             this.manaUsed = manaUsed;
             this.castDelay = castDelay;
             this.rechargeTime = rechargeTime;
             this.message = message;
+            this.status = status;
         }
 
         public static CastResult fail(String message) {
-            return new CastResult(false, 0, 0, 0, message);
+            return new CastResult(false, 0, 0, 0, message, CastStatus.INVALID);
         }
 
-        public static CastResult success(int manaUsed, int castDelay, int rechargeTime) {
-            return new CastResult(true, manaUsed, castDelay, rechargeTime, null);
+        public static CastResult invalid(int manaUsed) {
+            return new CastResult(false, manaUsed, 0, 0, null, CastStatus.INVALID);
         }
+
+        public static CastResult partial(int manaUsed, int castDelay, int rechargeTime) {
+            return new CastResult(true, manaUsed, castDelay, rechargeTime, null, CastStatus.PARTIAL);
+        }
+
+        public static CastResult complete(int manaUsed, int castDelay, int rechargeTime) {
+            return new CastResult(true, manaUsed, castDelay, rechargeTime, null, CastStatus.COMPLETE);
+        }
+    }
+
+    private static class LoadedSpell {
+        final SpellData spellData;
+        final List<SpellModifier> modifiers;
+        final ItemStack sourceStack;
+
+        LoadedSpell(SpellData spellData, List<SpellModifier> modifiers, ItemStack sourceStack) {
+            this.spellData = spellData;
+            this.modifiers = new ArrayList<>(modifiers);
+            this.sourceStack = sourceStack;
+        }
+    }
+
+    private static class CastContext {
+        int remainingCasts;
+        int readCount = 1;
+        int totalManaCost = 0;
+        int totalCastDelay = 0;
+        int totalRechargeTime = 0;
+        float totalSpread = 0;
+        List<SpellModifier> activeModifiers = new ArrayList<>();
+        List<LoadedSpell> loadedSpells = new ArrayList<>();
+        Queue<ItemStack> spellQueue = new LinkedList<>();
+        List<ItemStack> castedSpells = new ArrayList<>();
+        int currentMana;
+        boolean forceBreak = false;
+        int initialSpellCount;
+        boolean manaDepletedBeforeProjectile = false;
     }
 
     public static CastResult castSpell(ServerLevel level, Player player, ItemStack wandStack, WandData wandData) {
@@ -56,54 +104,218 @@ public class SpellCaster {
             return CastResult.fail("No spells to cast!");
         }
 
-        int totalManaCost = 0;
-        int totalCastDelay = wandData.castDelay();
-        int totalRechargeTime = wandData.rechargeTime();
-        float totalSpread = wandData.spread();
-
-        List<SpellData> spellDataList = new ArrayList<>();
-        List<SpellModifier> activeModifiers = new ArrayList<>();
-
-        for (ItemStack spellStack : spells) {
-            if (spellStack.isEmpty() || !(spellStack.getItem() instanceof SpellItem spellItem)) continue;
-            
-            SpellData spellData = spellItem.getSpellData(spellStack);
-            
-            if (!spellData.hasUses()) continue;
-            
-            if (wandData.currentMana() < totalManaCost + spellData.manaCost()) {
-                break;
-            }
-
-            totalManaCost += spellData.manaCost();
-            totalCastDelay += spellData.castDelay();
-            totalRechargeTime = Math.max(totalRechargeTime, spellData.rechargeTime());
-            totalSpread += spellData.spread();
-
-            if (spellData.type() == SpellType.MODIFIER) {
-                activeModifiers.add(createModifier(spellData));
-            } else if (spellData.type() == SpellType.PROJECTILE) {
-                spellDataList.add(spellData);
-                spellItem.setSpellData(spellStack, spellData.consumeUse());
-            } else if (spellData.type() == SpellType.MULTICAST) {
-                handleMulticast(spellData, spellDataList);
-            }
+        CastContext ctx = new CastContext();
+        ctx.remainingCasts = wandData.spellsPerCast();
+        ctx.currentMana = wandData.currentMana();
+        ctx.totalCastDelay = wandData.castDelay();
+        ctx.totalRechargeTime = wandData.rechargeTime();
+        ctx.totalSpread = wandData.spread();
+        ctx.initialSpellCount = spells.size();
+        
+        for (ItemStack spell : spells) {
+            ctx.spellQueue.add(spell);
         }
 
-        if (spellDataList.isEmpty()) {
+        processCastLoop(level, player, ctx);
+
+        if (ctx.loadedSpells.isEmpty()) {
+            if (ctx.manaDepletedBeforeProjectile) {
+                return CastResult.invalid(ctx.totalManaCost);
+            }
             return CastResult.fail("No projectile spells to cast!");
         }
 
-        if (wandData.currentMana() < totalManaCost) {
-            return CastResult.fail("Not enough mana!");
+        if (ctx.currentMana < ctx.totalManaCost) {
+            return CastResult.partial(ctx.totalManaCost, ctx.totalCastDelay, ctx.totalRechargeTime);
         }
 
-        for (int i = 0; i < wandData.spellsPerCast() && i < spellDataList.size(); i++) {
-            SpellData spellData = spellDataList.get(i);
-            fireProjectile(level, player, spellData, activeModifiers, totalSpread, i);
-        }
+        fireLoadedSpells(level, player, ctx);
 
-        return CastResult.success(totalManaCost, totalCastDelay, totalRechargeTime);
+        boolean allCastsComplete = ctx.remainingCasts == 0 && ctx.readCount <= 0;
+        if (allCastsComplete && ctx.loadedSpells.size() >= ctx.remainingCasts + wandData.spellsPerCast()) {
+            return CastResult.complete(ctx.totalManaCost, ctx.totalCastDelay, ctx.totalRechargeTime);
+        }
+        
+        return CastResult.partial(ctx.totalManaCost, ctx.totalCastDelay, ctx.totalRechargeTime);
+    }
+
+    private static void processCastLoop(ServerLevel level, Player player, CastContext ctx) {
+        while (ctx.remainingCasts > 0 && !ctx.forceBreak) {
+            ctx.readCount = 1;
+            
+            processSpellBlock(level, player, ctx);
+            
+            ctx.remainingCasts--;
+        }
+    }
+
+    private static void processSpellBlock(ServerLevel level, Player player, CastContext ctx) {
+        while (ctx.readCount > 0 && !ctx.forceBreak) {
+            ItemStack spellStack = getNextSpell(ctx);
+            
+            if (spellStack == null || spellStack.isEmpty()) {
+                break;
+            }
+
+            if (!(spellStack.getItem() instanceof SpellItem spellItem)) {
+                ctx.readCount--;
+                continue;
+            }
+
+            SpellData spellData = spellItem.getSpellData(spellStack);
+            
+            if (!spellData.hasUses()) {
+                ctx.readCount--;
+                continue;
+            }
+
+            if (ctx.currentMana < ctx.totalManaCost + spellData.manaCost()) {
+                ctx.forceBreak = true;
+                if (ctx.loadedSpells.isEmpty()) {
+                    ctx.manaDepletedBeforeProjectile = true;
+                }
+                break;
+            }
+
+            switch (spellData.type()) {
+                case PROJECTILE, STATIC_PROJECTILE -> processProjectileSpell(ctx, spellData, spellStack, spellItem);
+                case MULTICAST -> processMulticastSpell(ctx, spellData, spellStack);
+                case MODIFIER -> processModifierSpell(ctx, spellData, spellStack);
+                case PASSIVE -> ctx.readCount--;
+                default -> processOtherSpell(ctx, spellData, spellStack);
+            }
+        }
+    }
+
+    private static ItemStack getNextSpell(CastContext ctx) {
+        if (!ctx.spellQueue.isEmpty()) {
+            return ctx.spellQueue.poll();
+        }
+        
+        if (!ctx.castedSpells.isEmpty()) {
+            return ctx.castedSpells.remove(0);
+        }
+        
+        return null;
+    }
+
+    private static void processProjectileSpell(CastContext ctx, SpellData spellData, ItemStack spellStack, SpellItem spellItem) {
+        ctx.readCount--;
+        
+        ctx.totalManaCost += spellData.manaCost();
+        ctx.totalCastDelay += spellData.castDelay();
+        ctx.totalRechargeTime = Math.max(ctx.totalRechargeTime, spellData.rechargeTime());
+        ctx.totalSpread = Math.max(0, ctx.totalSpread + spellData.spread());
+        
+        LoadedSpell loaded = new LoadedSpell(spellData, ctx.activeModifiers, spellStack);
+        ctx.loadedSpells.add(loaded);
+        
+        ctx.castedSpells.add(spellStack);
+        spellItem.setSpellData(spellStack, spellData.consumeUse());
+        
+        if (spellData.spellCount() > 1) {
+            processTriggeredSpells(ctx, spellData.spellCount() - 1);
+        }
+    }
+
+    private static void processTriggeredSpells(CastContext ctx, int triggerCount) {
+        int savedCastDelay = ctx.totalCastDelay;
+        float savedSpread = ctx.totalSpread;
+        
+        int innerReadCount = triggerCount;
+        
+        while (innerReadCount > 0 && !ctx.forceBreak) {
+            ItemStack spellStack = getNextSpell(ctx);
+            
+            if (spellStack == null || spellStack.isEmpty()) {
+                break;
+            }
+
+            if (!(spellStack.getItem() instanceof SpellItem spellItem)) {
+                innerReadCount--;
+                continue;
+            }
+
+            SpellData spellData = spellItem.getSpellData(spellStack);
+            
+            if (!spellData.hasUses()) {
+                innerReadCount--;
+                continue;
+            }
+
+            if (ctx.currentMana < ctx.totalManaCost + spellData.manaCost()) {
+                ctx.forceBreak = true;
+                break;
+            }
+
+            switch (spellData.type()) {
+                case PROJECTILE, STATIC_PROJECTILE -> {
+                    innerReadCount--;
+                    
+                    ctx.totalManaCost += spellData.manaCost();
+                    ctx.totalRechargeTime = Math.max(ctx.totalRechargeTime, spellData.rechargeTime());
+                    
+                    LoadedSpell loaded = new LoadedSpell(spellData, ctx.activeModifiers, spellStack);
+                    ctx.loadedSpells.add(loaded);
+                    
+                    ctx.castedSpells.add(spellStack);
+                    spellItem.setSpellData(spellStack, spellData.consumeUse());
+                }
+                case MULTICAST -> {
+                    innerReadCount += spellData.spellCount() - 1;
+                    ctx.totalManaCost += spellData.manaCost();
+                }
+                case MODIFIER -> {
+                    ctx.totalManaCost += spellData.manaCost();
+                    ctx.activeModifiers.add(createModifier(spellData));
+                    ctx.castedSpells.add(spellStack);
+                }
+                default -> {
+                    innerReadCount--;
+                    ctx.totalManaCost += spellData.manaCost();
+                }
+            }
+        }
+        
+        ctx.totalCastDelay = savedCastDelay;
+        ctx.totalSpread = savedSpread;
+    }
+
+    private static void processMulticastSpell(CastContext ctx, SpellData spellData, ItemStack spellStack) {
+        ctx.readCount += spellData.spellCount() - 1;
+        ctx.totalManaCost += spellData.manaCost();
+        ctx.totalCastDelay += spellData.castDelay();
+        ctx.totalRechargeTime = Math.max(ctx.totalRechargeTime, spellData.rechargeTime());
+        ctx.totalSpread = Math.max(0, ctx.totalSpread + spellData.spread());
+        
+        ctx.castedSpells.add(spellStack);
+    }
+
+    private static void processModifierSpell(CastContext ctx, SpellData spellData, ItemStack spellStack) {
+        ctx.totalManaCost += spellData.manaCost();
+        ctx.totalCastDelay += spellData.castDelay();
+        ctx.totalRechargeTime = Math.max(ctx.totalRechargeTime, spellData.rechargeTime());
+        ctx.totalSpread = Math.max(0, ctx.totalSpread + spellData.spread());
+        
+        ctx.activeModifiers.add(createModifier(spellData));
+        ctx.castedSpells.add(spellStack);
+    }
+
+    private static void processOtherSpell(CastContext ctx, SpellData spellData, ItemStack spellStack) {
+        ctx.readCount--;
+        ctx.totalManaCost += spellData.manaCost();
+        ctx.totalCastDelay += spellData.castDelay();
+        ctx.totalRechargeTime = Math.max(ctx.totalRechargeTime, spellData.rechargeTime());
+        ctx.totalSpread = Math.max(0, ctx.totalSpread + spellData.spread());
+        
+        ctx.castedSpells.add(spellStack);
+    }
+
+    private static void fireLoadedSpells(ServerLevel level, Player player, CastContext ctx) {
+        for (int i = 0; i < ctx.loadedSpells.size(); i++) {
+            LoadedSpell loaded = ctx.loadedSpells.get(i);
+            fireProjectile(level, player, loaded.spellData, loaded.modifiers, ctx.totalSpread, i, ctx.loadedSpells.size());
+        }
     }
 
     private static List<ItemStack> getSpellsInOrder(WandSpellInventory inventory, boolean shuffle) {
@@ -116,30 +328,25 @@ public class SpellCaster {
         }
         
         if (shuffle && !spells.isEmpty()) {
-            for (int i = spells.size() - 1; i > 0; i--) {
-                int j = random.nextInt(i + 1);
-                ItemStack temp = spells.get(i);
-                spells.set(i, spells.get(j));
-                spells.set(j, temp);
-            }
+            Collections.shuffle(spells, random);
         }
         
         return spells;
     }
 
     private static void fireProjectile(ServerLevel level, Player player, SpellData spellData, 
-                                       List<SpellModifier> modifiers, float spread, int index) {
+                                       List<SpellModifier> modifiers, float spread, int index, int totalCount) {
         Vec3 lookVec = player.getLookAngle();
         
         float spreadRad = (float) Math.toRadians(spread);
-        float angleOffset = (index - 0.5f * (modifiers.size() > 0 ? 2 : 1)) * spreadRad * 0.5f;
         
-        if (spread > 0) {
-            float randomSpread = (random.nextFloat() - 0.5f) * spreadRad;
+        if (spread > 0 && totalCount > 1) {
+            float angleOffset = (index - (totalCount - 1) / 2.0f) * spreadRad * 0.3f;
+            lookVec = lookVec.yRot(angleOffset);
+            
+            float randomSpread = (random.nextFloat() - 0.5f) * spreadRad * 0.5f;
             lookVec = lookVec.xRot(randomSpread).yRot(randomSpread);
         }
-        
-        lookVec = lookVec.yRot(angleOffset);
 
         SpellProjectileEntity projectile = new SpellProjectileEntity(level, player, lookVec, spellData);
         
@@ -155,6 +362,8 @@ public class SpellCaster {
             case "light_modifier" -> new SpellModifier(SpellModifier.Type.LIGHT, 1.0f);
             case "critical_hit" -> new SpellModifier(SpellModifier.Type.CRITICAL, 0.3f);
             case "homing_short" -> new SpellModifier(SpellModifier.Type.HOMING, 0.5f);
+            case "speed_up" -> new SpellModifier(SpellModifier.Type.SPEED, 0.5f);
+            case "damage_up" -> new SpellModifier(SpellModifier.Type.DAMAGE, 5.0f);
             default -> new SpellModifier(SpellModifier.Type.NONE, 0.0f);
         };
     }
@@ -169,16 +378,6 @@ public class SpellCaster {
                 }
             }
             default -> {}
-        }
-    }
-
-    private static void handleMulticast(SpellData multicastData, List<SpellData> spellDataList) {
-        int count = multicastData.spellCount();
-        if (count <= 1 || spellDataList.isEmpty()) return;
-        
-        SpellData lastSpell = spellDataList.get(spellDataList.size() - 1);
-        for (int i = 1; i < count; i++) {
-            spellDataList.add(lastSpell);
         }
     }
 
