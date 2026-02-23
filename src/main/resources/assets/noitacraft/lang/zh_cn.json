@@ -21,6 +21,13 @@
   "item.noitacraft.wand_refresh": "魔杖刷新",
   "item.noitacraft.torch": "火把",
 
+  "item.noitacraft.thin_liquid_bucket": "稀液体桶",
+  "item.noitacraft.thick_liquid_bucket": "稠液体桶",
+  "item.noitacraft.thin_liquid_bottle": "稀液体瓶",
+  "item.noitacraft.thick_liquid_bottle": "稠液体瓶",
+
+  "block.noitacraft.fluid_block": "流体",
+
   "container.noitacraft.wand_editor": "法杖编辑器",
 
   "noitacraft.configuration.title": "NoitaCraft配置",

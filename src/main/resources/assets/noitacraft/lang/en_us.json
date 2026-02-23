@@ -21,6 +21,13 @@
   "item.noitacraft.wand_refresh": "Wand Refresh",
   "item.noitacraft.torch": "Torch",
 
+  "item.noitacraft.thin_liquid_bucket": "Thin Liquid Bucket",
+  "item.noitacraft.thick_liquid_bucket": "Thick Liquid Bucket",
+  "item.noitacraft.thin_liquid_bottle": "Thin Liquid Bottle",
+  "item.noitacraft.thick_liquid_bottle": "Thick Liquid Bottle",
+
+  "block.noitacraft.fluid_block": "Fluid",
+
   "container.noitacraft.wand_editor": "Wand Editor",
 
   "noitacraft.configuration.title": "NoitaCraft Configs",

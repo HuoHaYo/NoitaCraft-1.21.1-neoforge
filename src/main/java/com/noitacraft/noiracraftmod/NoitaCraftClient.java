@@ -2,6 +2,8 @@ package com.noitacraft.noiracraftmod;
 
 import com.noitacraft.noiracraftmod.client.SpellProjectileRenderer;
 import com.noitacraft.noiracraftmod.entity.ModEntities;
+import com.noitacraft.noiracraftmod.fluid.FluidBlockEntityRenderer;
+import com.noitacraft.noiracraftmod.fluid.ModBlockEntities;
 import com.noitacraft.noiracraftmod.wand.ModMenuTypes;
 import com.noitacraft.noiracraftmod.wand.WandEditorMenu;
 import com.noitacraft.noiracraftmod.wand.WandEditorScreen;
@@ -37,6 +39,7 @@ public class NoitaCraftClient {
     @SubscribeEvent
     static void registerEntityRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(ModEntities.SPELL_PROJECTILE.get(), SpellProjectileRenderer::new);
+        event.registerBlockEntityRenderer(ModBlockEntities.FLUID_BLOCK_ENTITY.get(), FluidBlockEntityRenderer::new);
     }
     
     @SuppressWarnings("unchecked")

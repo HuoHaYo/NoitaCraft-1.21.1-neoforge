@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "volume=0": { "model": "noitacraft:block/fluid_block" },
+    "volume=1": { "model": "noitacraft:block/fluid_block" },
+    "volume=2": { "model": "noitacraft:block/fluid_block" },
+    "volume=3": { "model": "noitacraft:block/fluid_block" },
+    "volume=4": { "model": "noitacraft:block/fluid_block" },
+    "volume=5": { "model": "noitacraft:block/fluid_block" },
+    "volume=6": { "model": "noitacraft:block/fluid_block" },
+    "volume=7": { "model": "noitacraft:block/fluid_block" },
+    "volume=8": { "model": "noitacraft:block/fluid_block" },
+    "volume=9": { "model": "noitacraft:block/fluid_block" },
+    "volume=10": { "model": "noitacraft:block/fluid_block" },
+    "volume=11": { "model": "noitacraft:block/fluid_block" },
+    "volume=12": { "model": "noitacraft:block/fluid_block" },
+    "volume=13": { "model": "noitacraft:block/fluid_block" },
+    "volume=14": { "model": "noitacraft:block/fluid_block" },
+    "volume=15": { "model": "noitacraft:block/fluid_block" },
+    "volume=16": { "model": "noitacraft:block/fluid_block" }
+  }
+}

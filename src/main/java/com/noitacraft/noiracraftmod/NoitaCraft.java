@@ -4,6 +4,10 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 import com.noitacraft.noiracraftmod.entity.ModEntities;
+import com.noitacraft.noiracraftmod.fluid.ModBlockEntities;
+import com.noitacraft.noiracraftmod.fluid.ModFluidBlocks;
+import com.noitacraft.noiracraftmod.fluid.ModFluidItems;
+import com.noitacraft.noiracraftmod.fluid.ModFluids;
 import com.noitacraft.noiracraftmod.spell.ModSpellComponents;
 import com.noitacraft.noiracraftmod.spell.ModSpells;
 import com.noitacraft.noiracraftmod.wand.ModDataComponents;
@@ -72,6 +76,10 @@ public class NoitaCraft {
                 output.accept(ModSpells.SPLIT_IN_TWO.get());
                 output.accept(ModSpells.WAND_REFRESH.get());
                 output.accept(ModSpells.TORCH.get());
+                output.accept(ModFluidItems.THIN_LIQUID_BUCKET.get());
+                output.accept(ModFluidItems.THICK_LIQUID_BUCKET.get());
+                output.accept(ModFluidItems.THIN_LIQUID_BOTTLE.get());
+                output.accept(ModFluidItems.THICK_LIQUID_BOTTLE.get());
             }).build());
 
     public NoitaCraft(IEventBus modEventBus, ModContainer modContainer) {
@@ -86,6 +94,10 @@ public class NoitaCraft {
         ModSpellComponents.register(modEventBus);
         ModMenuTypes.register(modEventBus);
         ModEntities.register(modEventBus);
+        ModFluids.register();
+        ModFluidBlocks.FLUID_BLOCKS.register(modEventBus);
+        ModFluidItems.FLUID_ITEMS.register(modEventBus);
+        ModBlockEntities.register(modEventBus);
 
         NeoForge.EVENT_BUS.register(this);
         modEventBus.addListener(this::addCreative);

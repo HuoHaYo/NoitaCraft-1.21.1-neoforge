@@ -1,0 +1,6 @@
+{
+  "parent": "item/generated",
+  "textures": {
+    "layer0": "noitacraft:item/thick_liquid_bucket"
+  }
+}
