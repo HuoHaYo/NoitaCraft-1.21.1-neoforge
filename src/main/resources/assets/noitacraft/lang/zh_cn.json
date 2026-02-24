@@ -1,6 +1,7 @@
 {
   "itemGroup.noitacraft": "NoitaCraft",
   "itemGroup.noitacraft.wands": "NoitaCraft 法杖",
+  "itemGroup.noitacraft.spells": "NoitaCraft 法术",
   "block.noitacraft.example_block": "示例方块",
   "item.noitacraft.example_item": "示例物品",
 

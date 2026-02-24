@@ -10,6 +10,7 @@ import com.noitacraft.noiracraftmod.fluid.ModFluidItems;
 import com.noitacraft.noiracraftmod.fluid.ModFluids;
 import com.noitacraft.noiracraftmod.spell.ModSpellComponents;
 import com.noitacraft.noiracraftmod.spell.ModSpells;
+import com.noitacraft.noiracraftmod.spell.SpellItem;
 import com.noitacraft.noiracraftmod.wand.ModDataComponents;
 import com.noitacraft.noiracraftmod.wand.ModMenuTypes;
 import com.noitacraft.noiracraftmod.wand.ModWands;
@@ -63,16 +64,6 @@ public class NoitaCraft {
             .displayItems((parameters, output) -> {
                 output.accept(EXAMPLE_ITEM.get());
                 output.accept(ModSpells.SPARK_BOLT.get());
-                output.accept(ModSpells.HEALING_CIRCLE.get());
-                output.accept(ModSpells.LIGHT.get());
-                output.accept(ModSpells.CRITICAL_HIT.get());
-                output.accept(ModSpells.HOMING_SHORT.get());
-                output.accept(ModSpells.DOUBLE_CAST.get());
-                output.accept(ModSpells.WATER.get());
-                output.accept(ModSpells.ALPHA.get());
-                output.accept(ModSpells.SPLIT_IN_TWO.get());
-                output.accept(ModSpells.WAND_REFRESH.get());
-                output.accept(ModSpells.TORCH.get());
                 output.accept(ModFluidItems.THIN_LIQUID_BUCKET.get());
                 output.accept(ModFluidItems.THICK_LIQUID_BUCKET.get());
                 output.accept(ModFluidItems.THIN_LIQUID_BOTTLE.get());
@@ -86,6 +77,16 @@ public class NoitaCraft {
             .displayItems((parameters, output) -> {
                 for (DeferredItem<WandItem> wand : ModWands.getSortedWandList()) {
                     output.accept(wand.get());
+                }
+            }).build());
+    
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> SPELLS_TAB = CREATIVE_MODE_TABS.register("spells_tab", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.noitacraft.spells"))
+            .withTabsBefore(WANDS_TAB.getKey())
+            .icon(() -> ModSpells.SPARK_BOLT.get().getDefaultInstance())
+            .displayItems((parameters, output) -> {
+                for (DeferredItem<SpellItem> spell : ModSpells.getSortedSpellList()) {
+                    output.accept(spell.get());
                 }
             }).build());
 

@@ -6,10 +6,21 @@ import net.minecraft.world.item.Item;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 public class ModSpells {
     public static final DeferredRegister.Items SPELLS = DeferredRegister.createItems(NoitaCraft.MODID);
 
-    // ========== 投射物法术 ==========
+    private static final Map<String, DeferredItem<SpellItem>> SPELLS_BY_ID = new HashMap<>();
+    private static final Map<SpellType, List<DeferredItem<SpellItem>>> SPELLS_BY_TYPE = new HashMap<>();
+
     public static final DeferredItem<SpellItem> SPARK_BOLT = SPELLS.register("spark_bolt",
             () -> new SpellItem(new Item.Properties(),
                     () -> SpellData.builder("spark_bolt", SpellType.PROJECTILE)
@@ -19,90 +30,63 @@ public class ModSpells {
                             .unlimited()
                             .build()));
 
-    // ========== 静态投射物法术 ==========
-    public static final DeferredItem<SpellItem> HEALING_CIRCLE = SPELLS.register("healing_circle",
-            () -> new SpellItem(new Item.Properties(),
-                    () -> SpellData.builder("healing_circle", SpellType.STATIC_PROJECTILE)
-                            .manaCost(80)
-                            .castDelay(30)
-                            .rechargeTime(60)
-                            .uses(3)
-                            .build()));
+    static {
+        loadSpellsFromJson();
+    }
 
-    // ========== 投射修正法术 ==========
-    public static final DeferredItem<SpellItem> LIGHT = SPELLS.register("light_modifier",
-            () -> new SpellItem(new Item.Properties(),
-                    () -> SpellData.builder("light_modifier", SpellType.MODIFIER)
-                            .manaCost(2)
-                            .unlimited()
-                            .build()));
+    private static void loadSpellsFromJson() {
+        try (InputStream is = ModSpells.class.getResourceAsStream("/data/noitacraft/spells/noitacraft_spells.json")) {
+            if (is == null) {
+                NoitaCraft.LOGGER.warn("Could not find noitacraft_spells.json");
+                return;
+            }
 
-    public static final DeferredItem<SpellItem> CRITICAL_HIT = SPELLS.register("critical_hit",
-            () -> new SpellItem(new Item.Properties(),
-                    () -> SpellData.builder("critical_hit", SpellType.MODIFIER)
-                            .manaCost(15)
-                            .spread(5.0f)
-                            .unlimited()
-                            .build()));
+            InputStreamReader reader = new InputStreamReader(is, StandardCharsets.UTF_8);
+            com.google.gson.JsonParser parser = new com.google.gson.JsonParser();
+            com.google.gson.JsonObject root = parser.parse(reader).getAsJsonObject();
+            com.google.gson.JsonArray spells = root.getAsJsonArray("spells");
 
-    public static final DeferredItem<SpellItem> HOMING_SHORT = SPELLS.register("homing_short",
-            () -> new SpellItem(new Item.Properties(),
-                    () -> SpellData.builder("homing_short", SpellType.MODIFIER)
-                            .manaCost(25)
-                            .castDelay(5)
-                            .unlimited()
-                            .build()));
+            for (com.google.gson.JsonElement elem : spells) {
+                com.google.gson.JsonObject spellJson = elem.getAsJsonObject();
+                SpellDefinition definition = SpellDefinition.fromJson(spellJson);
+                registerSpell(definition);
+            }
 
-    // ========== 多重释放法术 ==========
-    public static final DeferredItem<SpellItem> DOUBLE_CAST = SPELLS.register("double_cast",
-            () -> new SpellItem(new Item.Properties(),
-                    () -> SpellData.builder("double_cast", SpellType.MULTICAST)
-                            .manaCost(0)
-                            .spellCount(2)
-                            .spread(10.0f)
-                            .unlimited()
-                            .build()));
+            NoitaCraft.LOGGER.info("Loaded {} spells from JSON", SPELLS_BY_ID.size());
+        } catch (Exception e) {
+            NoitaCraft.LOGGER.error("Failed to load spells from JSON", e);
+        }
+    }
 
-    // ========== 材料法术 ==========
-    public static final DeferredItem<SpellItem> WATER = SPELLS.register("water",
-            () -> new SpellItem(new Item.Properties(),
-                    () -> SpellData.builder("water", SpellType.MATERIAL)
-                            .manaCost(10)
-                            .castDelay(10)
-                            .uses(50)
-                            .build()));
+    private static void registerSpell(SpellDefinition definition) {
+        String id = definition.getId().toLowerCase();
 
-    // ========== 其他法术 ==========
-    public static final DeferredItem<SpellItem> ALPHA = SPELLS.register("alpha",
-            () -> new SpellItem(new Item.Properties(),
-                    () -> SpellData.builder("alpha", SpellType.OTHER)
-                            .manaCost(0)
-                            .unlimited()
-                            .build()));
+        if (SPELLS_BY_ID.containsKey(id)) {
+            return;
+        }
 
-    public static final DeferredItem<SpellItem> SPLIT_IN_TWO = SPELLS.register("split_in_two",
-            () -> new SpellItem(new Item.Properties(),
-                    () -> SpellData.builder("split_in_two", SpellType.OTHER)
-                            .manaCost(20)
-                            .spellCount(2)
-                            .spread(-5.0f)
-                            .unlimited()
-                            .build()));
+        DeferredItem<SpellItem> spellItem = SPELLS.register("spell_" + id,
+                () -> new SpellItem(new Item.Properties(), definition::createSpellData));
 
-    // ========== 实用法术 ==========
-    public static final DeferredItem<SpellItem> WAND_REFRESH = SPELLS.register("wand_refresh",
-            () -> new SpellItem(new Item.Properties(),
-                    () -> SpellData.builder("wand_refresh", SpellType.UTILITY)
-                            .manaCost(0)
-                            .rechargeTime(-50)
-                            .uses(3)
-                            .build()));
+        SPELLS_BY_ID.put(id, spellItem);
+        SPELLS_BY_TYPE.computeIfAbsent(definition.getType(), k -> new ArrayList<>()).add(spellItem);
+    }
 
-    // ========== 被动法术 ==========
-    public static final DeferredItem<SpellItem> TORCH = SPELLS.register("torch",
-            () -> new SpellItem(new Item.Properties(),
-                    () -> SpellData.builder("torch", SpellType.PASSIVE)
-                            .manaCost(0)
-                            .unlimited()
-                            .build()));
+    public static DeferredItem<SpellItem> getSpell(String id) {
+        return SPELLS_BY_ID.get(id.toLowerCase());
+    }
+
+    public static List<DeferredItem<SpellItem>> getSpellsByType(SpellType type) {
+        return SPELLS_BY_TYPE.getOrDefault(type, new ArrayList<>());
+    }
+
+    public static List<DeferredItem<SpellItem>> getSortedSpellList() {
+        List<DeferredItem<SpellItem>> sorted = new ArrayList<>(SPELLS_BY_ID.values());
+        sorted.sort(Comparator.comparing(item -> item.getId().toString()));
+        return sorted;
+    }
+
+    public static Map<String, DeferredItem<SpellItem>> getAllSpells() {
+        return SPELLS_BY_ID;
+    }
 }

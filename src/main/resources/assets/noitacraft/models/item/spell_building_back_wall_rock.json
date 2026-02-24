@@ -1,0 +1,6 @@
+{
+  "parent": "item/generated",
+  "textures": {
+    "layer0": "noitacraft:item/spells/building_back_wall_rock"
+  }
+}
