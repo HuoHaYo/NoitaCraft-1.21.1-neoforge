@@ -13,10 +13,12 @@ import com.noitacraft.noiracraftmod.spell.ModSpells;
 import com.noitacraft.noiracraftmod.wand.ModDataComponents;
 import com.noitacraft.noiracraftmod.wand.ModMenuTypes;
 import com.noitacraft.noiracraftmod.wand.ModWands;
+import com.noitacraft.noiracraftmod.wand.WandItem;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
@@ -60,11 +62,6 @@ public class NoitaCraft {
             .icon(() -> ModWands.BASIC_WAND.get().getDefaultInstance())
             .displayItems((parameters, output) -> {
                 output.accept(EXAMPLE_ITEM.get());
-                output.accept(ModWands.BASIC_WAND.get());
-                output.accept(ModWands.BOMB_WAND.get());
-                output.accept(ModWands.RAPID_FIRE_WAND.get());
-                output.accept(ModWands.SHUFFLE_WAND.get());
-                output.accept(ModWands.MAGIC_MISSILE_WAND.get());
                 output.accept(ModSpells.SPARK_BOLT.get());
                 output.accept(ModSpells.HEALING_CIRCLE.get());
                 output.accept(ModSpells.LIGHT.get());
@@ -80,6 +77,16 @@ public class NoitaCraft {
                 output.accept(ModFluidItems.THICK_LIQUID_BUCKET.get());
                 output.accept(ModFluidItems.THIN_LIQUID_BOTTLE.get());
                 output.accept(ModFluidItems.THICK_LIQUID_BOTTLE.get());
+            }).build());
+    
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> WANDS_TAB = CREATIVE_MODE_TABS.register("wands_tab", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.noitacraft.wands"))
+            .withTabsBefore(EXAMPLE_TAB.getKey())
+            .icon(() -> ModWands.BASIC_WAND.get().getDefaultInstance())
+            .displayItems((parameters, output) -> {
+                for (DeferredItem<WandItem> wand : ModWands.getSortedWandList()) {
+                    output.accept(wand.get());
+                }
             }).build());
 
     public NoitaCraft(IEventBus modEventBus, ModContainer modContainer) {
