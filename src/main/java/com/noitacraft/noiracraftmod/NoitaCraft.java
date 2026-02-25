@@ -15,6 +15,8 @@ import com.noitacraft.noiracraftmod.wand.ModDataComponents;
 import com.noitacraft.noiracraftmod.wand.ModMenuTypes;
 import com.noitacraft.noiracraftmod.wand.ModWands;
 import com.noitacraft.noiracraftmod.wand.WandItem;
+import com.noitacraft.noiracraftmod.worldgen.ChestTypeManager;
+import com.noitacraft.noiracraftmod.worldgen.LootTableModifier;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -107,6 +109,7 @@ public class NoitaCraft {
         ModFluidItems.FLUID_ITEMS.register(modEventBus);
         ModBlockEntities.register(modEventBus);
 
+        NeoForge.EVENT_BUS.register(LootTableModifier.class);
         NeoForge.EVENT_BUS.register(this);
         modEventBus.addListener(this::addCreative);
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
@@ -114,6 +117,10 @@ public class NoitaCraft {
 
     private void commonSetup(FMLCommonSetupEvent event) {
         LOGGER.info("HELLO FROM COMMON SETUP");
+
+        // Initialize wand loot generation
+        ChestTypeManager.loadChestTypes();
+        LootTableModifier.initialize();
 
         if (Config.LOG_DIRT_BLOCK.getAsBoolean()) {
             LOGGER.info("DIRT BLOCK >> {}", BuiltInRegistries.BLOCK.getKey(Blocks.DIRT));

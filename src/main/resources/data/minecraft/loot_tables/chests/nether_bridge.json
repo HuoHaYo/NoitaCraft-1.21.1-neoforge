@@ -1,0 +1,32 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "rolls": {"min": 2, "max": 4},
+      "entries": [
+        {"type": "minecraft:item", "weight": 10, "name": "minecraft:diamond", "functions": [{"function": "minecraft:set_count", "count": {"min": 2, "max": 5}}]},
+        {"type": "minecraft:item", "weight": 10, "name": "minecraft:gold_ingot", "functions": [{"function": "minecraft:set_count", "count": {"min": 3, "max": 8}}]},
+        {"type": "minecraft:item", "weight": 8, "name": "minecraft:golden_sword"},
+        {"type": "minecraft:item", "weight": 8, "name": "minecraft:golden_chestplate"},
+        {"type": "minecraft:item", "weight": 5, "name": "minecraft:obsidian"},
+        {"type": "minecraft:item", "weight": 5, "name": "minecraft:saddle"},
+        {"type": "minecraft:item", "weight": 3, "name": "minecraft:golden_horse_armor"},
+        {"type": "minecraft:item", "weight": 3, "name": "minecraft:iron_horse_armor"}
+      ]
+    },
+    {
+      "rolls": 1,
+      "entries": [
+        {"type": "minecraft:item", "name": "noitacraft:wand_0011", "weight": 10},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0012", "weight": 10},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0015", "weight": 10},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0016", "weight": 10},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0019", "weight": 8},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0020", "weight": 8},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0030", "weight": 5},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0031", "weight": 5}
+      ],
+      "conditions": [{"condition": "minecraft:random_chance", "chance": 0.9}]
+    }
+  ]
+}

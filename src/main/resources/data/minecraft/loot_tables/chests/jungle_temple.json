@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "rolls": {"min": 2, "max": 4},
+      "entries": [
+        {"type": "minecraft:item", "weight": 10, "name": "minecraft:bow"},
+        {"type": "minecraft:item", "weight": 10, "name": "minecraft:arrow", "functions": [{"function": "minecraft:set_count", "count": {"min": 2, "max": 6}}]},
+        {"type": "minecraft:item", "weight": 8, "name": "minecraft:diamond"},
+        {"type": "minecraft:item", "weight": 8, "name": "minecraft:emerald"},
+        {"type": "minecraft:item", "weight": 3, "name": "minecraft:diamond_horse_armor"},
+        {"type": "minecraft:item", "weight": 3, "name": "minecraft:saddle"},
+        {"type": "minecraft:item", "weight": 6, "name": "minecraft:iron_ingot", "functions": [{"function": "minecraft:set_count", "count": {"min": 1, "max": 4}}]},
+        {"type": "minecraft:item", "weight": 6, "name": "minecraft:gold_ingot", "functions": [{"function": "minecraft:set_count", "count": {"min": 1, "max": 4}}]},
+        {"type": "minecraft:item", "weight": 4, "name": "minecraft:book", "functions": [{"function": "minecraft:enchant_with_levels", "levels": {"min": 15, "max": 25}, "treasure": true}]}
+      ]
+    },
+    {
+      "rolls": 1,
+      "entries": [
+        {"type": "minecraft:item", "name": "noitacraft:wand_0007", "weight": 10},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0011", "weight": 10},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0012", "weight": 10},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0015", "weight": 8},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0019", "weight": 6}
+      ],
+      "conditions": [{"condition": "minecraft:random_chance", "chance": 0.8}]
+    }
+  ]
+}

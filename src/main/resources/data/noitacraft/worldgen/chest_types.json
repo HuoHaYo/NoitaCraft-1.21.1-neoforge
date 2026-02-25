@@ -1,0 +1,156 @@
+{
+  "chest_types": [
+    {
+      "id": "dungeon",
+      "base_weight": 30,
+      "min_height": 0,
+      "max_height": 40,
+      "preferred_spells": ["spark_bolt", "light_bullet", "fireball"],
+      "always_cast_chance": 0.05
+    },
+    {
+      "id": "desert_pyramid",
+      "base_weight": 25,
+      "min_height": 0,
+      "max_height": 60,
+      "preferred_spells": ["bomb", "explosion", "fireball"],
+      "always_cast_chance": 0.08
+    },
+    {
+      "id": "jungle_temple",
+      "base_weight": 25,
+      "min_height": 0,
+      "max_height": 60,
+      "preferred_spells": ["spark_bolt", "homing", "double_cast"],
+      "always_cast_chance": 0.08
+    },
+    {
+      "id": "witch_hut",
+      "base_weight": 20,
+      "min_height": 0,
+      "max_height": 80,
+      "preferred_spells": ["healing_circle", "water", "lightning"],
+      "always_cast_chance": 0.10
+    },
+    {
+      "id": "abandoned_mineshaft",
+      "base_weight": 35,
+      "min_height": 0,
+      "max_height": 30,
+      "preferred_spells": ["spark_bolt", "dynamite", "light_bullet"],
+      "always_cast_chance": 0.06
+    },
+    {
+      "id": "shipwreck_treasure",
+      "base_weight": 20,
+      "min_height": 0,
+      "max_height": 40,
+      "preferred_spells": ["water", "ice", "lightning"],
+      "always_cast_chance": 0.07
+    },
+    {
+      "id": "buried_treasure",
+      "base_weight": 15,
+      "min_height": 0,
+      "max_height": 20,
+      "preferred_spells": ["spark_bolt", "treasure", "gold"],
+      "always_cast_chance": 0.10
+    },
+    {
+      "id": "ruined_portal",
+      "base_weight": 25,
+      "min_height": 0,
+      "max_height": 30,
+      "preferred_spells": ["fireball", "explosion", "lightning"],
+      "always_cast_chance": 0.12
+    },
+    {
+      "id": "nether_bridge",
+      "base_weight": 40,
+      "min_height": 31,
+      "max_height": 40,
+      "preferred_spells": ["fireball", "explosion", "bomb"],
+      "always_cast_chance": 0.15
+    },
+    {
+      "id": "igloo",
+      "base_weight": 15,
+      "min_height": 0,
+      "max_height": 80,
+      "preferred_spells": ["ice", "snowball", "frost"],
+      "always_cast_chance": 0.05
+    },
+    {
+      "id": "stronghold_corridor",
+      "base_weight": 50,
+      "min_height": 0,
+      "max_height": 30,
+      "preferred_spells": ["magic_missile", "fireball", "lightning"],
+      "always_cast_chance": 0.20
+    },
+    {
+      "id": "stronghold_crossing",
+      "base_weight": 50,
+      "min_height": 0,
+      "max_height": 30,
+      "preferred_spells": ["magic_missile", "fireball", "lightning"],
+      "always_cast_chance": 0.20
+    },
+    {
+      "id": "stronghold_room",
+      "base_weight": 50,
+      "min_height": 0,
+      "max_height": 30,
+      "preferred_spells": ["magic_missile", "fireball", "lightning"],
+      "always_cast_chance": 0.20
+    },
+    {
+      "id": "pillager_outpost",
+      "base_weight": 25,
+      "min_height": 0,
+      "max_height": 80,
+      "preferred_spells": ["crossbow", "arrow", "fireball"],
+      "always_cast_chance": 0.08
+    },
+    {
+      "id": "village_plains",
+      "base_weight": 20,
+      "min_height": 0,
+      "max_height": 80,
+      "preferred_spells": ["spark_bolt", "light_bullet"],
+      "always_cast_chance": 0.03
+    },
+    {
+      "id": "village_snowy",
+      "base_weight": 20,
+      "min_height": 0,
+      "max_height": 80,
+      "preferred_spells": ["ice", "snowball", "frost"],
+      "always_cast_chance": 0.03
+    },
+    {
+      "id": "village_desert",
+      "base_weight": 20,
+      "min_height": 0,
+      "max_height": 80,
+      "preferred_spells": ["fireball", "explosion"],
+      "always_cast_chance": 0.03
+    },
+    {
+      "id": "village_savanna",
+      "base_weight": 20,
+      "min_height": 0,
+      "max_height": 80,
+      "preferred_spells": ["spark_bolt", "light_bullet"],
+      "always_cast_chance": 0.03
+    },
+    {
+      "id": "village_taiga",
+      "base_weight": 20,
+      "min_height": 0,
+      "max_height": 80,
+      "preferred_spells": ["spark_bolt", "ice"],
+      "always_cast_chance": 0.03
+    }
+  ]
+}

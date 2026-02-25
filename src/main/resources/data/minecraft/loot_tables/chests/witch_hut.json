@@ -1,0 +1,28 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "rolls": {"min": 1, "max": 3},
+      "entries": [
+        {"type": "minecraft:item", "weight": 10, "name": "minecraft:potion"},
+        {"type": "minecraft:item", "weight": 10, "name": "minecraft:glass_bottle"},
+        {"type": "minecraft:item", "weight": 8, "name": "minecraft:spider_eye", "functions": [{"function": "minecraft:set_count", "count": {"min": 1, "max": 3}}]},
+        {"type": "minecraft:item", "weight": 8, "name": "minecraft:sugar", "functions": [{"function": "minecraft:set_count", "count": {"min": 1, "max": 3}}]},
+        {"type": "minecraft:item", "weight": 5, "name": "minecraft:golden_horse_armor"},
+        {"type": "minecraft:item", "weight": 5, "name": "minecraft:saddle"},
+        {"type": "minecraft:item", "weight": 3, "name": "minecraft:book", "functions": [{"function": "minecraft:enchant_with_levels", "levels": {"min": 10, "max": 20}, "treasure": true}]}
+      ]
+    },
+    {
+      "rolls": 1,
+      "entries": [
+        {"type": "minecraft:item", "name": "noitacraft:wand_0004", "weight": 10},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0005", "weight": 10},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0008", "weight": 10},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0011", "weight": 8},
+        {"type": "minecraft:item", "name": "noitacraft:wand_0015", "weight": 6}
+      ],
+      "conditions": [{"condition": "minecraft:random_chance", "chance": 0.8}]
+    }
+  ]
+}
