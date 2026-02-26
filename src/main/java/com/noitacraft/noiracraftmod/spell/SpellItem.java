@@ -50,6 +50,28 @@ public class SpellItem extends Item {
                     .withStyle(ChatFormatting.GREEN));
         }
 
+        // Trigger info
+        if (data.isTriggered() || data.triggerCount() > 0) {
+            tooltipComponents.add(Component.literal("Trigger: " + data.triggerCount() + " spells")
+                    .withStyle(ChatFormatting.GOLD));
+        }
+
+        // Damage and speed
+        if (data.damage() > 0) {
+            tooltipComponents.add(Component.literal("Damage: " + String.format("%.1f", data.damage()))
+                    .withStyle(ChatFormatting.RED));
+        }
+        if (data.speed() != 1.0f) {
+            tooltipComponents.add(Component.literal("Speed: " + String.format("%.2f", data.speed()) + "x")
+                    .withStyle(ChatFormatting.LIGHT_PURPLE));
+        }
+
+        // Always cast
+        if (data.isAlwaysCast()) {
+            tooltipComponents.add(Component.literal("Always Cast")
+                    .withStyle(ChatFormatting.GOLD));
+        }
+
         if (!data.isUnlimited()) {
             tooltipComponents.add(Component.literal("Uses: " + data.uses() + "/" + data.maxUses())
                     .withStyle(data.uses() > 0 ? ChatFormatting.GREEN : ChatFormatting.RED));

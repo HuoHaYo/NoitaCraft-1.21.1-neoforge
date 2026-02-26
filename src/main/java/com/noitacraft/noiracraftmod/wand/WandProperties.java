@@ -13,6 +13,7 @@ public class WandProperties {
     private int capacity;
     private float spread;
     private int spellsPerCast;
+    private float speedMultiplier;
 
     private int currentMana;
     private int currentRechargeTime;
@@ -20,7 +21,7 @@ public class WandProperties {
 
     public WandProperties(boolean shuffle, int castDelay, int rechargeTime,
                           int manaMax, int manaChargeSpeed, int capacity,
-                          float spread, int spellsPerCast) {
+                          float spread, int spellsPerCast, float speedMultiplier) {
         this.shuffle = shuffle;
         this.castDelay = castDelay;
         this.rechargeTime = rechargeTime;
@@ -29,30 +30,39 @@ public class WandProperties {
         this.capacity = capacity;
         this.spread = spread;
         this.spellsPerCast = spellsPerCast;
+        this.speedMultiplier = speedMultiplier;
 
         this.currentMana = manaMax;
         this.currentRechargeTime = 0;
         this.currentCastDelay = 0;
     }
 
+    // Backward compatible constructor
+    public WandProperties(boolean shuffle, int castDelay, int rechargeTime,
+                          int manaMax, int manaChargeSpeed, int capacity,
+                          float spread, int spellsPerCast) {
+        this(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed, capacity,
+             spread, spellsPerCast, 1.0f);
+    }
+
     public static WandProperties createDefault() {
-        return new WandProperties(false, 0, 20, 100, 5, 5, 0.0f, 1);
+        return new WandProperties(false, 0, 20, 100, 5, 5, 0.0f, 1, 1.0f);
     }
 
     public static WandProperties createBombWand() {
-        return new WandProperties(false, 30, 60, 150, 3, 2, 5.0f, 1);
+        return new WandProperties(false, 30, 60, 150, 3, 2, 5.0f, 1, 1.0f);
     }
 
     public static WandProperties createRapidFireWand() {
-        return new WandProperties(false, 5, 10, 80, 10, 3, 10.0f, 1);
+        return new WandProperties(false, 5, 10, 80, 10, 3, 10.0f, 1, 1.0f);
     }
 
     public static WandProperties createShuffleWand() {
-        return new WandProperties(true, 10, 30, 120, 6, 6, 15.0f, 2);
+        return new WandProperties(true, 10, 30, 120, 6, 6, 15.0f, 2, 1.0f);
     }
 
     public static WandProperties createMagicMissileWand() {
-        return new WandProperties(false, 15, 25, 200, 8, 4, 3.0f, 1);
+        return new WandProperties(false, 15, 25, 200, 8, 4, 3.0f, 1, 1.0f);
     }
 
     public CompoundTag save() {
@@ -65,6 +75,7 @@ public class WandProperties {
         tag.putInt("capacity", capacity);
         tag.putFloat("spread", spread);
         tag.putInt("spellsPerCast", spellsPerCast);
+        tag.putFloat("speedMultiplier", speedMultiplier);
         tag.putInt("currentMana", currentMana);
         tag.putInt("currentRechargeTime", currentRechargeTime);
         tag.putInt("currentCastDelay", currentCastDelay);
@@ -80,7 +91,8 @@ public class WandProperties {
             tag.getInt("manaChargeSpeed"),
             tag.getInt("capacity"),
             tag.getFloat("spread"),
-            tag.getInt("spellsPerCast")
+            tag.getInt("spellsPerCast"),
+            tag.contains("speedMultiplier") ? tag.getFloat("speedMultiplier") : 1.0f
         );
         props.currentMana = tag.getInt("currentMana");
         props.currentRechargeTime = tag.getInt("currentRechargeTime");
@@ -118,6 +130,7 @@ public class WandProperties {
     public int getCapacity() { return capacity; }
     public float getSpread() { return spread; }
     public int getSpellsPerCast() { return spellsPerCast; }
+    public float getSpeedMultiplier() { return speedMultiplier; }
     public int getCurrentMana() { return currentMana; }
     public int getCurrentRechargeTime() { return currentRechargeTime; }
     public int getCurrentCastDelay() { return currentCastDelay; }
@@ -130,6 +143,7 @@ public class WandProperties {
     public void setCapacity(int capacity) { this.capacity = capacity; }
     public void setSpread(float spread) { this.spread = spread; }
     public void setSpellsPerCast(int spellsPerCast) { this.spellsPerCast = spellsPerCast; }
+    public void setSpeedMultiplier(float speedMultiplier) { this.speedMultiplier = speedMultiplier; }
     public void setCurrentMana(int currentMana) { this.currentMana = currentMana; }
     public void setCurrentRechargeTime(int currentRechargeTime) { this.currentRechargeTime = currentRechargeTime; }
     public void setCurrentCastDelay(int currentCastDelay) { this.currentCastDelay = currentCastDelay; }

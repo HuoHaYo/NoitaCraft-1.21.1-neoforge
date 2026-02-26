@@ -5,7 +5,7 @@ import java.util.List;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import com.noitacraft.noiracraftmod.spell.SpellCaster.CastStatus;
+import com.noitacraft.noiracraftmod.spell.CastContext;
 
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.NonNullList;
@@ -23,6 +23,7 @@ public record WandData(
     int capacity,
     float spread,
     int spellsPerCast,
+    float speedMultiplier,
     int currentMana,
     int currentRechargeTime,
     int currentCastDelay,
@@ -39,6 +40,7 @@ public record WandData(
             Codec.INT.fieldOf("capacity").forGetter(WandData::capacity),
             Codec.FLOAT.fieldOf("spread").forGetter(WandData::spread),
             Codec.INT.fieldOf("spellsPerCast").forGetter(WandData::spellsPerCast),
+            Codec.FLOAT.fieldOf("speedMultiplier").forGetter(WandData::speedMultiplier),
             Codec.INT.fieldOf("currentMana").forGetter(WandData::currentMana),
             Codec.INT.fieldOf("currentRechargeTime").forGetter(WandData::currentRechargeTime),
             Codec.INT.fieldOf("currentCastDelay").forGetter(WandData::currentCastDelay),
@@ -57,6 +59,7 @@ public record WandData(
             buf.writeInt(data.capacity);
             buf.writeFloat(data.spread);
             buf.writeInt(data.spellsPerCast);
+            buf.writeFloat(data.speedMultiplier);
             buf.writeInt(data.currentMana);
             buf.writeInt(data.currentRechargeTime);
             buf.writeInt(data.currentCastDelay);
@@ -72,6 +75,7 @@ public record WandData(
             buf.readInt(),
             buf.readFloat(),
             buf.readInt(),
+            buf.readFloat(),
             buf.readInt(),
             buf.readInt(),
             buf.readInt(),
@@ -90,6 +94,7 @@ public record WandData(
             props.getCapacity(),
             props.getSpread(),
             props.getSpellsPerCast(),
+            props.getSpeedMultiplier(),
             props.getCurrentMana(),
             props.getCurrentRechargeTime(),
             props.getCurrentCastDelay(),
@@ -102,7 +107,7 @@ public record WandData(
         WandProperties props = new WandProperties(
             shuffle, castDelay, rechargeTime,
             manaMax, manaChargeSpeed, capacity,
-            spread, spellsPerCast
+            spread, spellsPerCast, speedMultiplier
         );
         props.setCurrentMana(currentMana);
         props.setCurrentRechargeTime(currentRechargeTime);
@@ -112,32 +117,32 @@ public record WandData(
 
     public WandData withCurrentMana(int newMana) {
         return new WandData(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed,
-            capacity, spread, spellsPerCast, newMana, currentRechargeTime, currentCastDelay, currentSpellIndex, lastCastStatus);
+            capacity, spread, spellsPerCast, speedMultiplier, newMana, currentRechargeTime, currentCastDelay, currentSpellIndex, lastCastStatus);
     }
 
     public WandData withRechargeTime(int newRechargeTime) {
         return new WandData(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed,
-            capacity, spread, spellsPerCast, currentMana, newRechargeTime, currentCastDelay, currentSpellIndex, lastCastStatus);
+            capacity, spread, spellsPerCast, speedMultiplier, currentMana, newRechargeTime, currentCastDelay, currentSpellIndex, lastCastStatus);
     }
 
     public WandData withCastDelay(int newCastDelay) {
         return new WandData(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed,
-            capacity, spread, spellsPerCast, currentMana, currentRechargeTime, newCastDelay, currentSpellIndex, lastCastStatus);
+            capacity, spread, spellsPerCast, speedMultiplier, currentMana, currentRechargeTime, newCastDelay, currentSpellIndex, lastCastStatus);
     }
 
     public WandData withCurrentSpellIndex(int newIndex) {
         return new WandData(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed,
-            capacity, spread, spellsPerCast, currentMana, currentRechargeTime, currentCastDelay, newIndex, lastCastStatus);
+            capacity, spread, spellsPerCast, speedMultiplier, currentMana, currentRechargeTime, currentCastDelay, newIndex, lastCastStatus);
     }
 
-    public WandData withLastCastStatus(CastStatus status) {
+    public WandData withLastCastStatus(CastContext.CastStatus status) {
         int statusCode = status != null ? status.ordinal() : 0;
         return new WandData(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed,
-            capacity, spread, spellsPerCast, currentMana, currentRechargeTime, currentCastDelay, currentSpellIndex, statusCode);
+            capacity, spread, spellsPerCast, speedMultiplier, currentMana, currentRechargeTime, currentCastDelay, currentSpellIndex, statusCode);
     }
 
-    public CastStatus getLastCastStatus() {
-        return CastStatus.values()[lastCastStatus];
+    public CastContext.CastStatus getLastCastStatus() {
+        return CastContext.CastStatus.values()[lastCastStatus];
     }
 
     public WandData tick() {
@@ -154,7 +159,7 @@ public record WandData(
         }
 
         return new WandData(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed,
-            capacity, spread, spellsPerCast, newMana, newRechargeTime, newCastDelay, currentSpellIndex, lastCastStatus);
+            capacity, spread, spellsPerCast, speedMultiplier, newMana, newRechargeTime, newCastDelay, currentSpellIndex, lastCastStatus);
     }
 
     public boolean canCast(int manaCost) {
@@ -171,7 +176,7 @@ public record WandData(
         }
 
         return new WandData(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed,
-            capacity, spread, spellsPerCast, newMana, newRechargeTime, newCastDelay, currentSpellIndex, lastCastStatus);
+            capacity, spread, spellsPerCast, speedMultiplier, newMana, newRechargeTime, newCastDelay, currentSpellIndex, lastCastStatus);
     }
 
     public int getNextSpellIndex(int spellCount) {

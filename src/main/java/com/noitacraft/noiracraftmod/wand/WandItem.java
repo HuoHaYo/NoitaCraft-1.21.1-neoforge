@@ -3,8 +3,8 @@ package com.noitacraft.noiracraftmod.wand;
 import java.util.List;
 import java.util.function.Supplier;
 
-import com.noitacraft.noiracraftmod.spell.SpellCaster;
-import com.noitacraft.noiracraftmod.spell.SpellCaster.CastResult;
+import com.noitacraft.noiracraftmod.spell.CastContext;
+import com.noitacraft.noiracraftmod.spell.SpellCasterEngine;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponentType;
@@ -53,20 +53,20 @@ public class WandItem extends Item {
         }
 
         if (!level.isClientSide && level instanceof ServerLevel serverLevel) {
-            CastResult result = SpellCaster.castSpell(serverLevel, player, stack, wandData);
-            
+            CastContext.CastResult result = SpellCasterEngine.cast(serverLevel, player, stack, wandData);
+
             WandData newData = wandData.withLastCastStatus(result.status);
-            
+
             if (result.success) {
                 newData = newData.consumeMana(result.manaUsed)
                     .withCastDelay(result.castDelay)
                     .withRechargeTime(result.rechargeTime);
-                
+
                 DataComponentType<WandData> type = (DataComponentType<WandData>) ModDataComponents.WAND_DATA.get();
                 stack.set(type, newData);
-                
+
                 player.getCooldowns().addCooldown(this, result.castDelay);
-                
+
                 player.sendSystemMessage(Component.literal("Cast spell! Mana: " + newData.currentMana() + "/" + newData.manaMax())
                     .withStyle(ChatFormatting.GREEN));
             } else if (result.message != null) {
@@ -113,6 +113,8 @@ public class WandItem extends Item {
         tooltipComponents.add(Component.literal("Capacity: " + data.capacity() + " spells")
                 .withStyle(ChatFormatting.LIGHT_PURPLE));
         tooltipComponents.add(Component.literal("Spread: " + String.format("%.1f", data.spread()) + "°")
+                .withStyle(ChatFormatting.LIGHT_PURPLE));
+        tooltipComponents.add(Component.literal("Speed Multiplier: " + String.format("%.2f", data.speedMultiplier()) + "x")
                 .withStyle(ChatFormatting.LIGHT_PURPLE));
 
         tooltipComponents.add(Component.literal(""));

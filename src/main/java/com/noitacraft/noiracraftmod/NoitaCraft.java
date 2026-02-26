@@ -17,6 +17,7 @@ import com.noitacraft.noiracraftmod.wand.ModWands;
 import com.noitacraft.noiracraftmod.wand.WandItem;
 import com.noitacraft.noiracraftmod.worldgen.ChestTypeManager;
 import com.noitacraft.noiracraftmod.worldgen.LootTableModifier;
+import com.noitacraft.noiracraftmod.worldgen.SpawnChestGenerator;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -110,6 +111,7 @@ public class NoitaCraft {
         ModBlockEntities.register(modEventBus);
 
         NeoForge.EVENT_BUS.register(LootTableModifier.class);
+        NeoForge.EVENT_BUS.register(SpawnChestGenerator.class);
         NeoForge.EVENT_BUS.register(this);
         modEventBus.addListener(this::addCreative);
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);

@@ -7,6 +7,10 @@ import io.netty.buffer.ByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 
+/**
+ * Simplified SpellData for Codec compatibility (max 16 fields).
+ * Additional fields are stored in SpellExtraData.
+ */
 public record SpellData(
     String id,
     SpellType type,
@@ -17,8 +21,19 @@ public record SpellData(
     int maxUses,
     float spread,
     int spellCount,
-    boolean isUnlimited
+    boolean isUnlimited,
+    // Combined flags into one field: bits 0=isTriggered, 1=isExhaustive, 2=isAlwaysCast
+    int flags,
+    // Trigger and shape info combined
+    int triggerCount,      // Also used for shape ordinal when type is MULTICAST
+    float damage,
+    float speed
 ) {
+    // Flag bit positions
+    public static final int FLAG_TRIGGERED = 1;
+    public static final int FLAG_EXHAUSTIVE = 2;
+    public static final int FLAG_ALWAYS_CAST = 4;
+
     public static final Codec<SpellData> CODEC = RecordCodecBuilder.create(instance ->
         instance.group(
             Codec.STRING.fieldOf("id").forGetter(SpellData::id),
@@ -30,7 +45,11 @@ public record SpellData(
             Codec.INT.fieldOf("maxUses").forGetter(SpellData::maxUses),
             Codec.FLOAT.fieldOf("spread").forGetter(SpellData::spread),
             Codec.INT.fieldOf("spellCount").forGetter(SpellData::spellCount),
-            Codec.BOOL.fieldOf("isUnlimited").forGetter(SpellData::isUnlimited)
+            Codec.BOOL.fieldOf("isUnlimited").forGetter(SpellData::isUnlimited),
+            Codec.INT.fieldOf("flags").forGetter(SpellData::flags),
+            Codec.INT.fieldOf("triggerCount").forGetter(SpellData::triggerCount),
+            Codec.FLOAT.fieldOf("damage").forGetter(SpellData::damage),
+            Codec.FLOAT.fieldOf("speed").forGetter(SpellData::speed)
         ).apply(instance, SpellData::new)
     );
 
@@ -46,6 +65,10 @@ public record SpellData(
             buf.writeFloat(data.spread);
             buf.writeInt(data.spellCount);
             buf.writeBoolean(data.isUnlimited);
+            buf.writeInt(data.flags);
+            buf.writeInt(data.triggerCount);
+            buf.writeFloat(data.damage);
+            buf.writeFloat(data.speed);
         },
         buf -> new SpellData(
             ByteBufCodecs.STRING_UTF8.decode(buf),
@@ -57,12 +80,30 @@ public record SpellData(
             buf.readInt(),
             buf.readFloat(),
             buf.readInt(),
-            buf.readBoolean()
+            buf.readBoolean(),
+            buf.readInt(),
+            buf.readInt(),
+            buf.readFloat(),
+            buf.readFloat()
         )
     );
 
+    // Convenience getters for flags
+    public boolean isTriggered() { return (flags & FLAG_TRIGGERED) != 0; }
+    public boolean isExhaustive() { return (flags & FLAG_EXHAUSTIVE) != 0; }
+    public boolean isAlwaysCast() { return (flags & FLAG_ALWAYS_CAST) != 0; }
+
+    // Shape type from triggerCount (used for MULTICAST)
+    public ShapeType shapeType() {
+        if (triggerCount >= 0 && triggerCount < ShapeType.values().length) {
+            return ShapeType.values()[triggerCount];
+        }
+        return ShapeType.NONE;
+    }
+
     public SpellData withUses(int newUses) {
-        return new SpellData(id, type, manaCost, castDelay, rechargeTime, newUses, maxUses, spread, spellCount, isUnlimited);
+        return new SpellData(id, type, manaCost, castDelay, rechargeTime, newUses, maxUses, spread,
+            spellCount, isUnlimited, flags, triggerCount, damage, speed);
     }
 
     public boolean hasUses() {
@@ -89,6 +130,10 @@ public record SpellData(
         private float spread = 0.0f;
         private int spellCount = 1;
         private boolean isUnlimited = true;
+        private int flags = 0;
+        private int triggerCount = 0;
+        private float damage = 0.0f;
+        private float speed = 1.0f;
 
         public Builder(String id, SpellType type) {
             this.id = id;
@@ -134,8 +179,59 @@ public record SpellData(
             return this;
         }
 
+        public Builder shapeType(ShapeType shapeType) {
+            this.triggerCount = shapeType.ordinal();
+            return this;
+        }
+
+        public Builder exhaustive(boolean isExhaustive) {
+            if (isExhaustive) {
+                this.flags |= FLAG_EXHAUSTIVE;
+            } else {
+                this.flags &= ~FLAG_EXHAUSTIVE;
+            }
+            return this;
+        }
+
+        public Builder triggered(boolean isTriggered) {
+            if (isTriggered) {
+                this.flags |= FLAG_TRIGGERED;
+            } else {
+                this.flags &= ~FLAG_TRIGGERED;
+            }
+            return this;
+        }
+
+        public Builder triggerCount(int triggerCount) {
+            this.triggerCount = triggerCount;
+            if (triggerCount > 0) {
+                this.flags |= FLAG_TRIGGERED;
+            }
+            return this;
+        }
+
+        public Builder damage(float damage) {
+            this.damage = damage;
+            return this;
+        }
+
+        public Builder speed(float speed) {
+            this.speed = speed;
+            return this;
+        }
+
+        public Builder alwaysCast(boolean isAlwaysCast) {
+            if (isAlwaysCast) {
+                this.flags |= FLAG_ALWAYS_CAST;
+            } else {
+                this.flags &= ~FLAG_ALWAYS_CAST;
+            }
+            return this;
+        }
+
         public SpellData build() {
-            return new SpellData(id, type, manaCost, castDelay, rechargeTime, uses, maxUses, spread, spellCount, isUnlimited);
+            return new SpellData(id, type, manaCost, castDelay, rechargeTime, uses, maxUses,
+                spread, spellCount, isUnlimited, flags, triggerCount, damage, speed);
         }
     }
 }

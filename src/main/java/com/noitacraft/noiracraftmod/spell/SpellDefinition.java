@@ -29,12 +29,31 @@ public class SpellDefinition {
     private final List<Float> spawnProbabilities;
     private final boolean neverUnlimited;
     private final String spawnRequiresFlag;
+    private final ShapeType shapeType;
+    private final boolean isExhaustive;
+    // New fields for trigger support
+    private final boolean isTriggered;
+    private final int triggerCount;
+    private final float damage;
+    private final float speed;
+    private final float explosionRadius;
+    private final boolean isAlwaysCast;
+    // Modifier fields
+    private final float manaCostModifier;
+    private final float damageMultiplier;
+    private final float speedMultiplier;
+    private final int modifierApplications;
 
     public SpellDefinition(String id, String name, String description, String texture,
                           SpellType type, int manaCost, int castDelay, int rechargeTime,
                           int maxUses, float spread, int spellCount, boolean isUnlimited,
                           int price, List<String> spawnLevels, List<Float> spawnProbabilities,
-                          boolean neverUnlimited, String spawnRequiresFlag) {
+                          boolean neverUnlimited, String spawnRequiresFlag,
+                          ShapeType shapeType, boolean isExhaustive,
+                          boolean isTriggered, int triggerCount, float damage, float speed,
+                          float explosionRadius, boolean isAlwaysCast,
+                          float manaCostModifier, float damageMultiplier, float speedMultiplier,
+                          int modifierApplications) {
         this.id = id;
         this.name = name;
         this.description = description;
@@ -52,8 +71,34 @@ public class SpellDefinition {
         this.spawnProbabilities = spawnProbabilities;
         this.neverUnlimited = neverUnlimited;
         this.spawnRequiresFlag = spawnRequiresFlag;
+        this.shapeType = shapeType;
+        this.isExhaustive = isExhaustive;
+        this.isTriggered = isTriggered;
+        this.triggerCount = triggerCount;
+        this.damage = damage;
+        this.speed = speed;
+        this.explosionRadius = explosionRadius;
+        this.isAlwaysCast = isAlwaysCast;
+        this.manaCostModifier = manaCostModifier;
+        this.damageMultiplier = damageMultiplier;
+        this.speedMultiplier = speedMultiplier;
+        this.modifierApplications = modifierApplications;
     }
 
+    // Backward compatible constructor
+    public SpellDefinition(String id, String name, String description, String texture,
+                          SpellType type, int manaCost, int castDelay, int rechargeTime,
+                          int maxUses, float spread, int spellCount, boolean isUnlimited,
+                          int price, List<String> spawnLevels, List<Float> spawnProbabilities,
+                          boolean neverUnlimited, String spawnRequiresFlag) {
+        this(id, name, description, texture, type, manaCost, castDelay, rechargeTime,
+             maxUses, spread, spellCount, isUnlimited, price, spawnLevels, spawnProbabilities,
+             neverUnlimited, spawnRequiresFlag, ShapeType.NONE, false,
+             false, 0, 0.0f, 1.0f, 0.0f, false,
+             0.0f, 1.0f, 1.0f, 1);
+    }
+
+    // Getters
     public String getId() { return id; }
     public String getName() { return name; }
     public String getDescription() { return description; }
@@ -71,6 +116,18 @@ public class SpellDefinition {
     public List<Float> getSpawnProbabilities() { return spawnProbabilities; }
     public boolean isNeverUnlimited() { return neverUnlimited; }
     public String getSpawnRequiresFlag() { return spawnRequiresFlag; }
+    public ShapeType getShapeType() { return shapeType; }
+    public boolean isExhaustive() { return isExhaustive; }
+    public boolean isTriggered() { return isTriggered; }
+    public int getTriggerCount() { return triggerCount; }
+    public float getDamage() { return damage; }
+    public float getSpeed() { return speed; }
+    public float getExplosionRadius() { return explosionRadius; }
+    public boolean isAlwaysCast() { return isAlwaysCast; }
+    public float getManaCostModifier() { return manaCostModifier; }
+    public float getDamageMultiplier() { return damageMultiplier; }
+    public float getSpeedMultiplier() { return speedMultiplier; }
+    public int getModifierApplications() { return modifierApplications; }
 
     public SpellData createSpellData() {
         SpellData.Builder builder = SpellData.builder(id.toLowerCase(), type)
@@ -78,7 +135,14 @@ public class SpellDefinition {
                 .castDelay(castDelay)
                 .rechargeTime(rechargeTime)
                 .spread(spread)
-                .spellCount(spellCount);
+                .spellCount(spellCount)
+                .shapeType(shapeType)
+                .exhaustive(isExhaustive)
+                .triggered(isTriggered)
+                .triggerCount(triggerCount)
+                .damage(damage)
+                .speed(speed)
+                .alwaysCast(isAlwaysCast);
 
         if (isUnlimited && !neverUnlimited) {
             builder.unlimited();
@@ -129,9 +193,65 @@ public class SpellDefinition {
         boolean neverUnlimited = json.has("never_unlimited") && json.get("never_unlimited").getAsBoolean();
         String spawnRequiresFlag = json.has("spawn_requires_flag") ? json.get("spawn_requires_flag").getAsString() : null;
 
+        // Parse shapeType for MULTICAST spells
+        ShapeType shapeType = ShapeType.NONE;
+        if (json.has("shape_type")) {
+            String shapeStr = json.get("shape_type").getAsString().toUpperCase();
+            try {
+                shapeType = ShapeType.valueOf(shapeStr);
+            } catch (IllegalArgumentException e) {
+                // Invalid shape type, use NONE
+            }
+        } else if (type == SpellType.MULTICAST) {
+            // Infer shape type from spell ID for backward compatibility
+            String upperId = id.toUpperCase();
+            if (upperId.contains("BURST_X")) {
+                shapeType = ShapeType.BURST;
+            } else if (upperId.contains("BURST")) {
+                shapeType = ShapeType.BURST;
+            } else if (upperId.contains("SCATTER")) {
+                shapeType = ShapeType.SCATTER;
+            } else if (upperId.contains("I_SHAPE")) {
+                shapeType = ShapeType.I_SHAPE;
+            } else if (upperId.contains("Y_SHAPE")) {
+                shapeType = ShapeType.Y_SHAPE;
+            } else if (upperId.contains("T_SHAPE")) {
+                shapeType = ShapeType.T_SHAPE;
+            } else if (upperId.contains("W_SHAPE")) {
+                shapeType = ShapeType.W_SHAPE;
+            } else if (upperId.contains("CIRCLE")) {
+                shapeType = ShapeType.CIRCLE;
+            } else if (upperId.contains("PENTAGRAM")) {
+                shapeType = ShapeType.PENTAGRAM;
+            }
+        }
+
+        boolean isExhaustive = json.has("is_exhaustive") && json.get("is_exhaustive").getAsBoolean();
+        // BURST_X is always exhaustive
+        if (id.toUpperCase().contains("BURST_X")) {
+            isExhaustive = true;
+        }
+
+        // New trigger fields
+        boolean isTriggered = json.has("is_triggered") && json.get("is_triggered").getAsBoolean();
+        int triggerCount = json.has("trigger_count") ? json.get("trigger_count").getAsInt() : 0;
+        float damage = json.has("damage") ? json.get("damage").getAsFloat() : 0.0f;
+        float speed = json.has("speed") ? json.get("speed").getAsFloat() : 1.0f;
+        float explosionRadius = json.has("explosion_radius") ? json.get("explosion_radius").getAsFloat() : 0.0f;
+        boolean isAlwaysCast = json.has("always_cast") && json.get("always_cast").getAsBoolean();
+
+        // Modifier fields
+        float manaCostModifier = json.has("mana_cost_modifier") ? json.get("mana_cost_modifier").getAsFloat() : 0.0f;
+        float damageMultiplier = json.has("damage_multiplier") ? json.get("damage_multiplier").getAsFloat() : 1.0f;
+        float speedMultiplier = json.has("speed_multiplier") ? json.get("speed_multiplier").getAsFloat() : 1.0f;
+        int modifierApplications = json.has("modifier_applications") ? json.get("modifier_applications").getAsInt() : 1;
+
         return new SpellDefinition(id, name, description, texture, type, manaCost, castDelay,
                 rechargeTime, maxUses, spread, spellCount, isUnlimited, price,
-                spawnLevels, spawnProbabilities, neverUnlimited, spawnRequiresFlag);
+                spawnLevels, spawnProbabilities, neverUnlimited, spawnRequiresFlag,
+                shapeType, isExhaustive, isTriggered, triggerCount, damage, speed,
+                explosionRadius, isAlwaysCast, manaCostModifier, damageMultiplier,
+                speedMultiplier, modifierApplications);
     }
 
     public JsonObject toJson() {
@@ -152,6 +272,30 @@ public class SpellDefinition {
         json.addProperty("never_unlimited", neverUnlimited);
         if (spawnRequiresFlag != null) {
             json.addProperty("spawn_requires_flag", spawnRequiresFlag);
+        }
+        if (shapeType != ShapeType.NONE) {
+            json.addProperty("shape_type", shapeType.name());
+        }
+        if (isExhaustive) {
+            json.addProperty("is_exhaustive", true);
+        }
+        if (isTriggered) {
+            json.addProperty("is_triggered", true);
+        }
+        if (triggerCount > 0) {
+            json.addProperty("trigger_count", triggerCount);
+        }
+        if (damage != 0.0f) {
+            json.addProperty("damage", damage);
+        }
+        if (speed != 1.0f) {
+            json.addProperty("speed", speed);
+        }
+        if (explosionRadius != 0.0f) {
+            json.addProperty("explosion_radius", explosionRadius);
+        }
+        if (isAlwaysCast) {
+            json.addProperty("always_cast", true);
         }
 
         JsonArray levelsArray = new JsonArray();

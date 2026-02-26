@@ -87,6 +87,9 @@ public class SpellCaster {
         boolean forceBreak = false;
         int initialSpellCount;
         boolean manaDepletedBeforeProjectile = false;
+        ShapeType currentShape = ShapeType.NONE;
+        float shapeSpread = 0;
+        boolean isExhaustive = false;
     }
 
     public static CastResult castSpell(ServerLevel level, Player player, ItemStack wandStack, WandData wandData) {
@@ -201,18 +204,19 @@ public class SpellCaster {
 
     private static void processProjectileSpell(CastContext ctx, SpellData spellData, ItemStack spellStack, SpellItem spellItem) {
         ctx.readCount--;
-        
+
         ctx.totalManaCost += spellData.manaCost();
         ctx.totalCastDelay += spellData.castDelay();
         ctx.totalRechargeTime = Math.max(ctx.totalRechargeTime, spellData.rechargeTime());
-        ctx.totalSpread = Math.max(0, ctx.totalSpread + spellData.spread());
-        
+        // Spread accumulates - negative spread reduces total spread (makes shots more precise)
+        ctx.totalSpread = ctx.totalSpread + spellData.spread();
+
         LoadedSpell loaded = new LoadedSpell(spellData, ctx.activeModifiers, spellStack);
         ctx.loadedSpells.add(loaded);
-        
+
         ctx.castedSpells.add(spellStack);
         spellItem.setSpellData(spellStack, spellData.consumeUse());
-        
+
         if (spellData.spellCount() > 1) {
             processTriggeredSpells(ctx, spellData.spellCount() - 1);
         }
@@ -282,12 +286,29 @@ public class SpellCaster {
     }
 
     private static void processMulticastSpell(CastContext ctx, SpellData spellData, ItemStack spellStack) {
-        ctx.readCount += spellData.spellCount() - 1;
+        ShapeType shape = spellData.shapeType();
+        int count = spellData.spellCount();
+        boolean exhaustive = spellData.isExhaustive();
+
+        if (exhaustive) {
+            // BURST_X: 穷尽施法，读取所有剩余法术
+            int remaining = ctx.spellQueue.size() + ctx.castedSpells.size();
+            ctx.readCount += remaining;
+            ctx.isExhaustive = true;
+        } else {
+            ctx.readCount += count - 1;
+        }
+
+        // Store shape information for firing
+        ctx.currentShape = shape;
+        ctx.shapeSpread = spellData.spread();
+
         ctx.totalManaCost += spellData.manaCost();
         ctx.totalCastDelay += spellData.castDelay();
         ctx.totalRechargeTime = Math.max(ctx.totalRechargeTime, spellData.rechargeTime());
-        ctx.totalSpread = Math.max(0, ctx.totalSpread + spellData.spread());
-        
+        // Spread accumulates - negative spread reduces total spread (makes shots more precise)
+        ctx.totalSpread = ctx.totalSpread + spellData.spread();
+
         ctx.castedSpells.add(spellStack);
     }
 
@@ -295,8 +316,9 @@ public class SpellCaster {
         ctx.totalManaCost += spellData.manaCost();
         ctx.totalCastDelay += spellData.castDelay();
         ctx.totalRechargeTime = Math.max(ctx.totalRechargeTime, spellData.rechargeTime());
-        ctx.totalSpread = Math.max(0, ctx.totalSpread + spellData.spread());
-        
+        // Spread accumulates - negative spread reduces total spread
+        ctx.totalSpread = ctx.totalSpread + spellData.spread();
+
         ctx.activeModifiers.add(createModifier(spellData));
         ctx.castedSpells.add(spellStack);
     }
@@ -306,16 +328,87 @@ public class SpellCaster {
         ctx.totalManaCost += spellData.manaCost();
         ctx.totalCastDelay += spellData.castDelay();
         ctx.totalRechargeTime = Math.max(ctx.totalRechargeTime, spellData.rechargeTime());
-        ctx.totalSpread = Math.max(0, ctx.totalSpread + spellData.spread());
-        
+        // Spread accumulates - negative spread reduces total spread
+        ctx.totalSpread = ctx.totalSpread + spellData.spread();
+
         ctx.castedSpells.add(spellStack);
     }
 
     private static void fireLoadedSpells(ServerLevel level, Player player, CastContext ctx) {
+        if (ctx.loadedSpells.isEmpty()) {
+            return;
+        }
+
+        Vec3 baseLook = player.getLookAngle();
+        int count = ctx.loadedSpells.size();
+
+        // Calculate directions based on shape type
+        List<Vec3> directions = calculateShapeDirections(ctx.currentShape, count, baseLook, ctx.shapeSpread);
+
         for (int i = 0; i < ctx.loadedSpells.size(); i++) {
             LoadedSpell loaded = ctx.loadedSpells.get(i);
-            fireProjectile(level, player, loaded.spellData, loaded.modifiers, ctx.totalSpread, i, ctx.loadedSpells.size());
+            Vec3 direction = directions.get(i % directions.size());
+            fireProjectile(level, player, loaded.spellData, loaded.modifiers, direction);
         }
+    }
+
+    /**
+     * Calculate firing directions based on shape type
+     */
+    private static List<Vec3> calculateShapeDirections(ShapeType shape, int count, Vec3 baseLook, float spread) {
+        List<Vec3> directions = new ArrayList<>();
+
+        switch (shape) {
+            case I_SHAPE -> {
+                // Two projectiles: one forward, one backward
+                directions.add(baseLook);
+                directions.add(baseLook.reverse());
+            }
+            case Y_SHAPE -> {
+                // Two projectiles: left-front and right-front at 90 degrees
+                directions.add(baseLook.yRot((float) Math.toRadians(-45)));
+                directions.add(baseLook.yRot((float) Math.toRadians(45)));
+            }
+            case T_SHAPE -> {
+                // Three projectiles: forward, left, right (perpendicular)
+                directions.add(baseLook);
+                directions.add(baseLook.yRot((float) Math.toRadians(-90)));
+                directions.add(baseLook.yRot((float) Math.toRadians(90)));
+            }
+            case W_SHAPE -> {
+                // Three projectiles: forward, up 45deg, down 45deg
+                directions.add(baseLook);
+                directions.add(baseLook.xRot((float) Math.toRadians(-45)));
+                directions.add(baseLook.xRot((float) Math.toRadians(45)));
+            }
+            case CIRCLE, PENTAGRAM -> {
+                // Six projectiles: forward, back, left, right, up, down (perpendicular)
+                directions.add(baseLook);                                          // Forward
+                directions.add(baseLook.reverse());                             // Back
+                directions.add(baseLook.yRot((float) Math.toRadians(-90)));  // Left
+                directions.add(baseLook.yRot((float) Math.toRadians(90)));   // Right
+                directions.add(baseLook.xRot((float) Math.toRadians(-90)));  // Up
+                directions.add(baseLook.xRot((float) Math.toRadians(90)));   // Down
+            }
+            case SCATTER -> {
+                // Scatter: multiple projectiles with random spread
+                float spreadRad = (float) Math.toRadians(spread);
+                for (int i = 0; i < count; i++) {
+                    float randomAngle = (random.nextFloat() - 0.5f) * spreadRad;
+                    float randomPitch = (random.nextFloat() - 0.5f) * spreadRad * 0.5f;
+                    Vec3 dir = baseLook.yRot(randomAngle).xRot(randomPitch);
+                    directions.add(dir);
+                }
+            }
+            default -> {
+                // BURST or NONE: all in same direction
+                for (int i = 0; i < count; i++) {
+                    directions.add(baseLook);
+                }
+            }
+        }
+
+        return directions;
     }
 
     private static List<ItemStack> getSpellsInOrder(WandSpellInventory inventory, boolean shuffle) {
@@ -334,27 +427,33 @@ public class SpellCaster {
         return spells;
     }
 
-    private static void fireProjectile(ServerLevel level, Player player, SpellData spellData, 
+    private static void fireProjectile(ServerLevel level, Player player, SpellData spellData,
+                                       List<SpellModifier> modifiers, Vec3 direction) {
+        SpellProjectileEntity projectile = new SpellProjectileEntity(level, player, direction, spellData);
+
+        for (SpellModifier modifier : modifiers) {
+            applyModifier(projectile, modifier);
+        }
+
+        level.addFreshEntity(projectile);
+    }
+
+    // Keep the old method for backward compatibility with spread-based firing
+    private static void fireProjectile(ServerLevel level, Player player, SpellData spellData,
                                        List<SpellModifier> modifiers, float spread, int index, int totalCount) {
         Vec3 lookVec = player.getLookAngle();
-        
+
         float spreadRad = (float) Math.toRadians(spread);
-        
+
         if (spread > 0 && totalCount > 1) {
             float angleOffset = (index - (totalCount - 1) / 2.0f) * spreadRad * 0.3f;
             lookVec = lookVec.yRot(angleOffset);
-            
+
             float randomSpread = (random.nextFloat() - 0.5f) * spreadRad * 0.5f;
             lookVec = lookVec.xRot(randomSpread).yRot(randomSpread);
         }
 
-        SpellProjectileEntity projectile = new SpellProjectileEntity(level, player, lookVec, spellData);
-        
-        for (SpellModifier modifier : modifiers) {
-            applyModifier(projectile, modifier);
-        }
-        
-        level.addFreshEntity(projectile);
+        fireProjectile(level, player, spellData, modifiers, lookVec);
     }
 
     private static SpellModifier createModifier(SpellData data) {
