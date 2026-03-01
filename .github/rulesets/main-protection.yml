@@ -1,0 +1,25 @@
+name: Protect main branch
+description: Protect main branch from force pushes and deletions
+target: branch
+enforcement: active
+conditions:
+  refName:
+    include:
+      - refs/heads/main
+    exclude: []
+rules:
+  - type: deletion
+  - type: nonFastForward
+  - type: requiredLinearHistory
+  - type: requiredSignatures
+  - type: pullRequest:
+      requiredApprovingReviewCount: 1
+      dismissStaleReviewsOnPush: true
+      requireCodeOwnerReview: false
+      requireLastPushApproval: false
+      requiredReviewThreadResolution: true
+  - type: requiredStatusChecks:
+        requiredStatusChecks:
+          - name: build
+            type: ci
+        strictRequiredStatusChecksPolicy: true
