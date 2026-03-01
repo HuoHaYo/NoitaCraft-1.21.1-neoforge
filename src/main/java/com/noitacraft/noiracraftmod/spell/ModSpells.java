@@ -21,15 +21,6 @@ public class ModSpells {
     private static final Map<String, DeferredItem<SpellItem>> SPELLS_BY_ID = new HashMap<>();
     private static final Map<SpellType, List<DeferredItem<SpellItem>>> SPELLS_BY_TYPE = new HashMap<>();
 
-    public static final DeferredItem<SpellItem> SPARK_BOLT = SPELLS.register("spark_bolt",
-            () -> new SpellItem(new Item.Properties(),
-                    () -> SpellData.builder("spark_bolt", SpellType.PROJECTILE)
-                            .manaCost(5)
-                            .castDelay(5)
-                            .spread(2.0f)
-                            .unlimited()
-                            .build()));
-
     static {
         loadSpellsFromJson();
     }
@@ -88,5 +79,27 @@ public class ModSpells {
 
     public static Map<String, DeferredItem<SpellItem>> getAllSpells() {
         return SPELLS_BY_ID;
+    }
+
+    /**
+     * Get the first spell of a specific type, used for creative tab icon
+     */
+    public static DeferredItem<SpellItem> getFirstSpellOfType(SpellType type) {
+        List<DeferredItem<SpellItem>> spells = SPELLS_BY_TYPE.get(type);
+        if (spells != null && !spells.isEmpty()) {
+            return spells.get(0);
+        }
+        // Fallback to first spell in the map
+        if (!SPELLS_BY_ID.isEmpty()) {
+            return SPELLS_BY_ID.values().iterator().next();
+        }
+        return null;
+    }
+
+    /**
+     * Get all spell types that have registered spells
+     */
+    public static SpellType[] getActiveSpellTypes() {
+        return SPELLS_BY_TYPE.keySet().toArray(new SpellType[0]);
     }
 }

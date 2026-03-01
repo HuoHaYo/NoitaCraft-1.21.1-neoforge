@@ -2,6 +2,7 @@ package com.noitacraft.noiracraftmod.wand;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -28,8 +29,11 @@ public record WandData(
     int currentRechargeTime,
     int currentCastDelay,
     int currentSpellIndex,
-    int lastCastStatus
+    int lastCastStatus,
+    boolean isInstanced
 ) {
+    private static final Random RANDOM = new Random();
+
     public static final Codec<WandData> CODEC = RecordCodecBuilder.create(instance ->
         instance.group(
             Codec.BOOL.fieldOf("shuffle").forGetter(WandData::shuffle),
@@ -45,7 +49,8 @@ public record WandData(
             Codec.INT.fieldOf("currentRechargeTime").forGetter(WandData::currentRechargeTime),
             Codec.INT.fieldOf("currentCastDelay").forGetter(WandData::currentCastDelay),
             Codec.INT.fieldOf("currentSpellIndex").forGetter(WandData::currentSpellIndex),
-            Codec.INT.fieldOf("lastCastStatus").forGetter(WandData::lastCastStatus)
+            Codec.INT.fieldOf("lastCastStatus").forGetter(WandData::lastCastStatus),
+            Codec.BOOL.fieldOf("isInstanced").forGetter(WandData::isInstanced)
         ).apply(instance, WandData::new)
     );
 
@@ -65,6 +70,7 @@ public record WandData(
             buf.writeInt(data.currentCastDelay);
             buf.writeInt(data.currentSpellIndex);
             buf.writeInt(data.lastCastStatus);
+            buf.writeBoolean(data.isInstanced);
         },
         buf -> new WandData(
             buf.readBoolean(),
@@ -80,7 +86,8 @@ public record WandData(
             buf.readInt(),
             buf.readInt(),
             buf.readInt(),
-            buf.readInt()
+            buf.readInt(),
+            buf.readBoolean()
         )
     );
 
@@ -99,8 +106,56 @@ public record WandData(
             props.getCurrentRechargeTime(),
             props.getCurrentCastDelay(),
             0,
-            0
+            0,
+            false
         );
+    }
+
+    /**
+     * Creates an instanced wand with randomized stats based on template properties.
+     * This should be called when a wand is first obtained (picked up, crafted, spawned).
+     */
+    public WandData createInstanced() {
+        if (isInstanced) {
+            return this;
+        }
+
+        // Apply random variations to stats (±20% variation)
+        int newManaMax = applyVariation(manaMax, 0.2f);
+        int newManaChargeSpeed = applyVariation(manaChargeSpeed, 0.25f);
+        int newCastDelay = Math.max(0, applyVariation(castDelay, 0.3f));
+        int newRechargeTime = Math.max(1, applyVariation(rechargeTime, 0.25f));
+        int newCapacity = Math.max(2, Math.min(26, capacity + RANDOM.nextInt(3) - 1));
+        float newSpread = Math.max(-10.0f, Math.min(20.0f, spread + (RANDOM.nextFloat() * 4.0f - 2.0f)));
+        float newSpeedMultiplier = Math.max(0.5f, speedMultiplier + (RANDOM.nextFloat() * 0.4f - 0.2f));
+        int newSpellsPerCast = spellsPerCast;
+        // Small chance to increase spells per cast for non-shuffle wands
+        if (!shuffle && RANDOM.nextFloat() < 0.1f && newSpellsPerCast < newCapacity) {
+            newSpellsPerCast++;
+        }
+
+        return new WandData(
+            shuffle,
+            newCastDelay,
+            newRechargeTime,
+            newManaMax,
+            newManaChargeSpeed,
+            newCapacity,
+            newSpread,
+            newSpellsPerCast,
+            newSpeedMultiplier,
+            newManaMax, // Start with full mana
+            0,
+            0,
+            0,
+            0,
+            true // Mark as instanced
+        );
+    }
+
+    private int applyVariation(int base, float variationPercent) {
+        int variation = (int) (base * variationPercent);
+        return base + RANDOM.nextInt(variation * 2 + 1) - variation;
     }
 
     public WandProperties toProperties() {
@@ -117,28 +172,28 @@ public record WandData(
 
     public WandData withCurrentMana(int newMana) {
         return new WandData(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed,
-            capacity, spread, spellsPerCast, speedMultiplier, newMana, currentRechargeTime, currentCastDelay, currentSpellIndex, lastCastStatus);
+            capacity, spread, spellsPerCast, speedMultiplier, newMana, currentRechargeTime, currentCastDelay, currentSpellIndex, lastCastStatus, isInstanced);
     }
 
     public WandData withRechargeTime(int newRechargeTime) {
         return new WandData(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed,
-            capacity, spread, spellsPerCast, speedMultiplier, currentMana, newRechargeTime, currentCastDelay, currentSpellIndex, lastCastStatus);
+            capacity, spread, spellsPerCast, speedMultiplier, currentMana, newRechargeTime, currentCastDelay, currentSpellIndex, lastCastStatus, isInstanced);
     }
 
     public WandData withCastDelay(int newCastDelay) {
         return new WandData(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed,
-            capacity, spread, spellsPerCast, speedMultiplier, currentMana, currentRechargeTime, newCastDelay, currentSpellIndex, lastCastStatus);
+            capacity, spread, spellsPerCast, speedMultiplier, currentMana, currentRechargeTime, newCastDelay, currentSpellIndex, lastCastStatus, isInstanced);
     }
 
     public WandData withCurrentSpellIndex(int newIndex) {
         return new WandData(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed,
-            capacity, spread, spellsPerCast, speedMultiplier, currentMana, currentRechargeTime, currentCastDelay, newIndex, lastCastStatus);
+            capacity, spread, spellsPerCast, speedMultiplier, currentMana, currentRechargeTime, currentCastDelay, newIndex, lastCastStatus, isInstanced);
     }
 
     public WandData withLastCastStatus(CastContext.CastStatus status) {
         int statusCode = status != null ? status.ordinal() : 0;
         return new WandData(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed,
-            capacity, spread, spellsPerCast, speedMultiplier, currentMana, currentRechargeTime, currentCastDelay, currentSpellIndex, statusCode);
+            capacity, spread, spellsPerCast, speedMultiplier, currentMana, currentRechargeTime, currentCastDelay, currentSpellIndex, statusCode, isInstanced);
     }
 
     public CastContext.CastStatus getLastCastStatus() {
@@ -159,7 +214,7 @@ public record WandData(
         }
 
         return new WandData(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed,
-            capacity, spread, spellsPerCast, speedMultiplier, newMana, newRechargeTime, newCastDelay, currentSpellIndex, lastCastStatus);
+            capacity, spread, spellsPerCast, speedMultiplier, newMana, newRechargeTime, newCastDelay, currentSpellIndex, lastCastStatus, isInstanced);
     }
 
     public boolean canCast(int manaCost) {
@@ -176,7 +231,7 @@ public record WandData(
         }
 
         return new WandData(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed,
-            capacity, spread, spellsPerCast, speedMultiplier, newMana, newRechargeTime, newCastDelay, currentSpellIndex, lastCastStatus);
+            capacity, spread, spellsPerCast, speedMultiplier, newMana, newRechargeTime, newCastDelay, currentSpellIndex, lastCastStatus, isInstanced);
     }
 
     public int getNextSpellIndex(int spellCount) {

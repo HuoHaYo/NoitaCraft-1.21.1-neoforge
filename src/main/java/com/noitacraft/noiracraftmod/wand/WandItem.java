@@ -23,7 +23,7 @@ public class WandItem extends Item {
     private final Supplier<WandProperties> propertiesSupplier;
 
     public WandItem(Properties properties, Supplier<WandProperties> propertiesSupplier) {
-        super(properties);
+        super(properties.stacksTo(1));
         this.propertiesSupplier = propertiesSupplier;
     }
 
@@ -44,9 +44,9 @@ public class WandItem extends Item {
         if (!wandData.canCast(0)) {
             if (!level.isClientSide) {
                 if (wandData.currentCastDelay() > 0) {
-                    player.sendSystemMessage(Component.literal("Wand is on cooldown...").withStyle(ChatFormatting.YELLOW));
+                    player.sendSystemMessage(Component.translatable("message.noitacraft.wand.cooldown").withStyle(ChatFormatting.YELLOW));
                 } else {
-                    player.sendSystemMessage(Component.literal("Not enough mana!").withStyle(ChatFormatting.RED));
+                    player.sendSystemMessage(Component.translatable("message.noitacraft.wand.no_mana").withStyle(ChatFormatting.RED));
                 }
             }
             return InteractionResultHolder.fail(stack);
@@ -65,9 +65,7 @@ public class WandItem extends Item {
                 DataComponentType<WandData> type = (DataComponentType<WandData>) ModDataComponents.WAND_DATA.get();
                 stack.set(type, newData);
 
-                player.getCooldowns().addCooldown(this, result.castDelay);
-
-                player.sendSystemMessage(Component.literal("Cast spell! Mana: " + newData.currentMana() + "/" + newData.manaMax())
+                player.sendSystemMessage(Component.translatable("message.noitacraft.wand.cast_success", newData.currentMana(), newData.manaMax())
                     .withStyle(ChatFormatting.GREEN));
             } else if (result.message != null) {
                 player.sendSystemMessage(Component.literal(result.message).withStyle(ChatFormatting.RED));
@@ -92,33 +90,33 @@ public class WandItem extends Item {
         WandData data = getWandData(stack);
 
         tooltipComponents.add(Component.literal(""));
-        tooltipComponents.add(Component.literal("=== Wand Properties ===").withStyle(ChatFormatting.GOLD));
+        tooltipComponents.add(Component.translatable("tooltip.noitacraft.wand.properties").withStyle(ChatFormatting.GOLD));
 
-        tooltipComponents.add(Component.literal("Shuffle: " + (data.shuffle() ? "Yes" : "No"))
+        tooltipComponents.add(Component.translatable("tooltip.noitacraft.wand.shuffle", data.shuffle() ? Component.translatable("tooltip.noitacraft.wand.yes") : Component.translatable("tooltip.noitacraft.wand.no"))
                 .withStyle(data.shuffle() ? ChatFormatting.RED : ChatFormatting.GREEN));
-        tooltipComponents.add(Component.literal("Spells per Cast: " + data.spellsPerCast())
+        tooltipComponents.add(Component.translatable("tooltip.noitacraft.wand.spells_per_cast", data.spellsPerCast())
                 .withStyle(ChatFormatting.AQUA));
-        tooltipComponents.add(Component.literal("Cast Delay: " + data.castDelay() + " ticks")
+        tooltipComponents.add(Component.translatable("tooltip.noitacraft.wand.cast_delay", data.castDelay())
                 .withStyle(ChatFormatting.YELLOW));
-        tooltipComponents.add(Component.literal("Recharge Time: " + data.rechargeTime() + " ticks")
+        tooltipComponents.add(Component.translatable("tooltip.noitacraft.wand.recharge_time", data.rechargeTime())
                 .withStyle(ChatFormatting.YELLOW));
 
         tooltipComponents.add(Component.literal(""));
-        tooltipComponents.add(Component.literal("Mana: " + data.currentMana() + "/" + data.manaMax())
+        tooltipComponents.add(Component.translatable("tooltip.noitacraft.wand.mana", data.currentMana(), data.manaMax())
                 .withStyle(ChatFormatting.BLUE));
-        tooltipComponents.add(Component.literal("Mana Charge Speed: " + data.manaChargeSpeed() + "/tick")
+        tooltipComponents.add(Component.translatable("tooltip.noitacraft.wand.mana_charge_speed", data.manaChargeSpeed())
                 .withStyle(ChatFormatting.BLUE));
 
         tooltipComponents.add(Component.literal(""));
-        tooltipComponents.add(Component.literal("Capacity: " + data.capacity() + " spells")
+        tooltipComponents.add(Component.translatable("tooltip.noitacraft.wand.capacity", data.capacity())
                 .withStyle(ChatFormatting.LIGHT_PURPLE));
-        tooltipComponents.add(Component.literal("Spread: " + String.format("%.1f", data.spread()) + "°")
+        tooltipComponents.add(Component.translatable("tooltip.noitacraft.wand.spread", String.format("%.1f", data.spread()))
                 .withStyle(ChatFormatting.LIGHT_PURPLE));
-        tooltipComponents.add(Component.literal("Speed Multiplier: " + String.format("%.2f", data.speedMultiplier()) + "x")
+        tooltipComponents.add(Component.translatable("tooltip.noitacraft.wand.speed_multiplier", String.format("%.2f", data.speedMultiplier()))
                 .withStyle(ChatFormatting.LIGHT_PURPLE));
 
         tooltipComponents.add(Component.literal(""));
-        tooltipComponents.add(Component.literal("Right-click to cast, Shift+Right-click to edit")
+        tooltipComponents.add(Component.translatable("tooltip.noitacraft.wand.usage")
                 .withStyle(ChatFormatting.GRAY));
     }
 
@@ -133,7 +131,7 @@ public class WandItem extends Item {
         WandData data = stack.get(type);
         if (data == null) {
             WandProperties props = propertiesSupplier.get();
-            data = WandData.fromProperties(props);
+            data = WandData.fromProperties(props).createInstanced();
             stack.set(type, data);
         }
         return data;

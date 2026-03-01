@@ -24,26 +24,11 @@ import java.util.Optional;
 
 public class ModWands {
     public static final DeferredRegister.Items WANDS = DeferredRegister.createItems(NoitaCraft.MODID);
-    
+
     private static final Map<String, DeferredItem<WandItem>> REGISTERED_WANDS = new HashMap<>();
     private static final List<DeferredItem<WandItem>> WAND_LIST = new ArrayList<>();
     private static final Map<String, WandDefinition> DEFINITIONS = new HashMap<>();
-    
-    public static final DeferredItem<WandItem> BASIC_WAND = register("basic_wand", 
-            () -> new WandItem(new Item.Properties(), WandProperties::createDefault));
-    
-    public static final DeferredItem<WandItem> BOMB_WAND = register("bomb_wand",
-            () -> new WandItem(new Item.Properties(), WandProperties::createBombWand));
-    
-    public static final DeferredItem<WandItem> RAPID_FIRE_WAND = register("rapid_fire_wand",
-            () -> new WandItem(new Item.Properties(), WandProperties::createRapidFireWand));
-    
-    public static final DeferredItem<WandItem> SHUFFLE_WAND = register("shuffle_wand",
-            () -> new WandItem(new Item.Properties(), WandProperties::createShuffleWand));
-    
-    public static final DeferredItem<WandItem> MAGIC_MISSILE_WAND = register("magic_missile_wand",
-            () -> new WandItem(new Item.Properties(), WandProperties::createMagicMissileWand));
-    
+
     static {
         loadWandsFromJson();
     }
@@ -127,5 +112,47 @@ public class ModWands {
     
     public static int getWandCount() {
         return REGISTERED_WANDS.size();
+    }
+
+    /**
+     * Get wands by category (regular vs special).
+     * @param regular true for regular wands (STAFF, WAND, STICK), false for special wands
+     * @return list of wands in the category
+     */
+    public static List<DeferredItem<WandItem>> getWandsByCategory(boolean regular) {
+        List<DeferredItem<WandItem>> result = new ArrayList<>();
+        for (DeferredItem<WandItem> wand : WAND_LIST) {
+            WandDefinition definition = DEFINITIONS.get(wand.getId().getPath().replace("wand_", ""));
+            if (definition != null) {
+                boolean isSpecial = definition.getType() == WandDefinition.WandType.SPECIAL ||
+                        definition.getTier() == WandDefinition.WandTier.SPECIAL;
+                if (regular != isSpecial) {
+                    result.add(wand);
+                }
+            } else {
+                // For hardcoded wands without definitions, include in regular
+                if (regular) {
+                    result.add(wand);
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Get the first wand of a category for creative tab icons.
+     * @param regular true for regular wands, false for special wands
+     * @return the first wand in the category, or first wand in list as fallback
+     */
+    public static DeferredItem<WandItem> getFirstWandOfCategory(boolean regular) {
+        List<DeferredItem<WandItem>> wands = getWandsByCategory(regular);
+        if (!wands.isEmpty()) {
+            return wands.get(0);
+        }
+        // Fallback to first wand in the list
+        if (!WAND_LIST.isEmpty()) {
+            return WAND_LIST.get(0);
+        }
+        return null;
     }
 }

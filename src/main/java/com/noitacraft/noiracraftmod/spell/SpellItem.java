@@ -14,7 +14,7 @@ public class SpellItem extends Item {
     private final Supplier<SpellData> spellDataSupplier;
 
     public SpellItem(Properties properties, Supplier<SpellData> spellDataSupplier) {
-        super(properties);
+        super(properties.stacksTo(1));
         this.spellDataSupplier = spellDataSupplier;
     }
 
@@ -26,71 +26,71 @@ public class SpellItem extends Item {
         SpellData data = getSpellData(stack);
 
         tooltipComponents.add(Component.literal(""));
-        tooltipComponents.add(Component.literal("=== Spell Info ===").withStyle(ChatFormatting.GOLD));
+        tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.info").withStyle(ChatFormatting.GOLD));
 
-        tooltipComponents.add(Component.literal("Type: " + formatType(data.type()))
+        tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.type", formatType(data.type()))
                 .withStyle(ChatFormatting.AQUA));
-        tooltipComponents.add(Component.literal("Mana Cost: " + data.manaCost())
+        tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.mana_cost", data.manaCost())
                 .withStyle(ChatFormatting.BLUE));
 
         if (data.castDelay() > 0) {
-            tooltipComponents.add(Component.literal("Cast Delay: +" + data.castDelay() + " ticks")
+            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.cast_delay", data.castDelay())
                     .withStyle(ChatFormatting.YELLOW));
         }
         if (data.rechargeTime() > 0) {
-            tooltipComponents.add(Component.literal("Recharge Time: +" + data.rechargeTime() + " ticks")
+            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.recharge_time", data.rechargeTime())
                     .withStyle(ChatFormatting.YELLOW));
         }
         if (data.spread() != 0) {
-            tooltipComponents.add(Component.literal("Spread: " + String.format("%.1f", data.spread()) + "°")
+            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.spread", String.format("%.1f", data.spread()))
                     .withStyle(ChatFormatting.LIGHT_PURPLE));
         }
         if (data.spellCount() > 1) {
-            tooltipComponents.add(Component.literal("Spells: " + data.spellCount())
+            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.spells", data.spellCount())
                     .withStyle(ChatFormatting.GREEN));
         }
 
         // Trigger info
         if (data.isTriggered() || data.triggerCount() > 0) {
-            tooltipComponents.add(Component.literal("Trigger: " + data.triggerCount() + " spells")
+            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.trigger", data.triggerCount())
                     .withStyle(ChatFormatting.GOLD));
         }
 
         // Damage and speed
         if (data.damage() > 0) {
-            tooltipComponents.add(Component.literal("Damage: " + String.format("%.1f", data.damage()))
+            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.damage", String.format("%.1f", data.damage()))
                     .withStyle(ChatFormatting.RED));
         }
         if (data.speed() != 1.0f) {
-            tooltipComponents.add(Component.literal("Speed: " + String.format("%.2f", data.speed()) + "x")
+            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.speed", String.format("%.2f", data.speed()))
                     .withStyle(ChatFormatting.LIGHT_PURPLE));
         }
 
         // Always cast
         if (data.isAlwaysCast()) {
-            tooltipComponents.add(Component.literal("Always Cast")
+            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.always_cast")
                     .withStyle(ChatFormatting.GOLD));
         }
 
         if (!data.isUnlimited()) {
-            tooltipComponents.add(Component.literal("Uses: " + data.uses() + "/" + data.maxUses())
+            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.uses", data.uses(), data.maxUses())
                     .withStyle(data.uses() > 0 ? ChatFormatting.GREEN : ChatFormatting.RED));
         } else {
-            tooltipComponents.add(Component.literal("Uses: Unlimited")
+            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.uses_unlimited")
                     .withStyle(ChatFormatting.GREEN));
         }
     }
 
-    private String formatType(SpellType type) {
+    private Component formatType(SpellType type) {
         return switch (type) {
-            case PROJECTILE -> "Projectile";
-            case STATIC_PROJECTILE -> "Static Projectile";
-            case MODIFIER -> "Modifier";
-            case MULTICAST -> "Multicast";
-            case MATERIAL -> "Material";
-            case OTHER -> "Other";
-            case UTILITY -> "Utility";
-            case PASSIVE -> "Passive";
+            case PROJECTILE -> Component.translatable("spelltype.noitacraft.projectile");
+            case STATIC_PROJECTILE -> Component.translatable("spelltype.noitacraft.static_projectile");
+            case MODIFIER -> Component.translatable("spelltype.noitacraft.modifier");
+            case MULTICAST -> Component.translatable("spelltype.noitacraft.multicast");
+            case MATERIAL -> Component.translatable("spelltype.noitacraft.material");
+            case OTHER -> Component.translatable("spelltype.noitacraft.other");
+            case UTILITY -> Component.translatable("spelltype.noitacraft.utility");
+            case PASSIVE -> Component.translatable("spelltype.noitacraft.passive");
         };
     }
 

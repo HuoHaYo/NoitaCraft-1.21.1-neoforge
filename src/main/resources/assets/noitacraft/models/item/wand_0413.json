@@ -1,6 +1,6 @@
 {
-  "parent": "item/handheld",
+  "parent": "noitacraft:item/wands/wand_base",
   "textures": {
-    "layer0": "noitacraft:item/wand_0413"
+    "layer0": "noitacraft:item/wands/wand_0413"
   }
 }

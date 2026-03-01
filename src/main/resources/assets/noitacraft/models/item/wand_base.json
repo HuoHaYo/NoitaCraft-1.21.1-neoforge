@@ -1,5 +1,5 @@
 {
-  "parent": "noitacraft:item/wand_base",
+  "parent": "noitacraft:item/wands/wand_base",
   "display": {
     "thirdperson_righthand": {
       "rotation": [

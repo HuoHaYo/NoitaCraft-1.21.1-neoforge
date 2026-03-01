@@ -8,9 +8,11 @@ import com.noitacraft.noiracraftmod.fluid.ModBlockEntities;
 import com.noitacraft.noiracraftmod.fluid.ModFluidBlocks;
 import com.noitacraft.noiracraftmod.fluid.ModFluidItems;
 import com.noitacraft.noiracraftmod.fluid.ModFluids;
+import com.noitacraft.noiracraftmod.item.StarterGiftPackItem;
 import com.noitacraft.noiracraftmod.spell.ModSpellComponents;
 import com.noitacraft.noiracraftmod.spell.ModSpells;
 import com.noitacraft.noiracraftmod.spell.SpellItem;
+import com.noitacraft.noiracraftmod.spell.SpellType;
 import com.noitacraft.noiracraftmod.wand.ModDataComponents;
 import com.noitacraft.noiracraftmod.wand.ModMenuTypes;
 import com.noitacraft.noiracraftmod.wand.ModWands;
@@ -28,6 +30,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -46,6 +49,8 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
+import java.util.List;
+
 @Mod(NoitaCraft.MODID)
 public class NoitaCraft {
     public static final String MODID = "noitacraft";
@@ -60,35 +65,132 @@ public class NoitaCraft {
     public static final DeferredItem<Item> EXAMPLE_ITEM = ITEMS.registerSimpleItem("example_item", new Item.Properties().food(new FoodProperties.Builder()
             .alwaysEdible().nutrition(1).saturationModifier(2f).build()));
 
+    public static final DeferredItem<StarterGiftPackItem> STARTER_GIFT_PACK = ITEMS.register(
+        "starter_gift_pack",
+        () -> new StarterGiftPackItem(new Item.Properties().stacksTo(1))
+    );
+
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> EXAMPLE_TAB = CREATIVE_MODE_TABS.register("example_tab", () -> CreativeModeTab.builder()
             .title(Component.translatable("itemGroup.noitacraft"))
             .withTabsBefore(CreativeModeTabs.COMBAT)
-            .icon(() -> ModWands.BASIC_WAND.get().getDefaultInstance())
+            .icon(() -> {
+                var firstWand = ModWands.getFirstWandOfCategory(true);
+                return firstWand != null ? firstWand.get().getDefaultInstance() : ItemStack.EMPTY;
+            })
             .displayItems((parameters, output) -> {
                 output.accept(EXAMPLE_ITEM.get());
-                output.accept(ModSpells.SPARK_BOLT.get());
+            }).build());
+
+    // ============ Fluid Tab ============
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> FLUIDS_TAB = CREATIVE_MODE_TABS.register("fluids_tab", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.noitacraft.fluids"))
+            .withTabsBefore(EXAMPLE_TAB.getKey())
+            .icon(() -> ModFluidItems.THIN_LIQUID_BUCKET.get().getDefaultInstance())
+            .displayItems((parameters, output) -> {
                 output.accept(ModFluidItems.THIN_LIQUID_BUCKET.get());
                 output.accept(ModFluidItems.THICK_LIQUID_BUCKET.get());
                 output.accept(ModFluidItems.THIN_LIQUID_BOTTLE.get());
                 output.accept(ModFluidItems.THICK_LIQUID_BOTTLE.get());
             }).build());
-    
-    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> WANDS_TAB = CREATIVE_MODE_TABS.register("wands_tab", () -> CreativeModeTab.builder()
-            .title(Component.translatable("itemGroup.noitacraft.wands"))
-            .withTabsBefore(EXAMPLE_TAB.getKey())
-            .icon(() -> ModWands.BASIC_WAND.get().getDefaultInstance())
+
+    // ============ Wand Tabs ============
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> REGULAR_WANDS_TAB = CREATIVE_MODE_TABS.register("regular_wands_tab", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.noitacraft.regular_wands"))
+            .withTabsBefore(FLUIDS_TAB.getKey())
+            .icon(() -> ModWands.getFirstWandOfCategory(true).get().getDefaultInstance())
             .displayItems((parameters, output) -> {
-                for (DeferredItem<WandItem> wand : ModWands.getSortedWandList()) {
+                for (DeferredItem<WandItem> wand : ModWands.getWandsByCategory(true)) {
                     output.accept(wand.get());
                 }
             }).build());
-    
-    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> SPELLS_TAB = CREATIVE_MODE_TABS.register("spells_tab", () -> CreativeModeTab.builder()
-            .title(Component.translatable("itemGroup.noitacraft.spells"))
-            .withTabsBefore(WANDS_TAB.getKey())
-            .icon(() -> ModSpells.SPARK_BOLT.get().getDefaultInstance())
+
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> SPECIAL_WANDS_TAB = CREATIVE_MODE_TABS.register("special_wands_tab", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.noitacraft.special_wands"))
+            .withTabsBefore(REGULAR_WANDS_TAB.getKey())
+            .icon(() -> ModWands.getFirstWandOfCategory(false).get().getDefaultInstance())
             .displayItems((parameters, output) -> {
-                for (DeferredItem<SpellItem> spell : ModSpells.getSortedSpellList()) {
+                for (DeferredItem<WandItem> wand : ModWands.getWandsByCategory(false)) {
+                    output.accept(wand.get());
+                }
+            }).build());
+
+    // ============ Spell Tabs by Type ============
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> SPELL_PROJECTILE_TAB = CREATIVE_MODE_TABS.register("spell_projectile_tab", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.noitacraft.spell_projectile"))
+            .withTabsBefore(SPECIAL_WANDS_TAB.getKey())
+            .icon(() -> ModSpells.getFirstSpellOfType(SpellType.PROJECTILE).get().getDefaultInstance())
+            .displayItems((parameters, output) -> {
+                for (DeferredItem<SpellItem> spell : ModSpells.getSpellsByType(SpellType.PROJECTILE)) {
+                    output.accept(spell.get());
+                }
+            }).build());
+
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> SPELL_STATIC_PROJECTILE_TAB = CREATIVE_MODE_TABS.register("spell_static_projectile_tab", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.noitacraft.spell_static_projectile"))
+            .withTabsBefore(SPELL_PROJECTILE_TAB.getKey())
+            .icon(() -> ModSpells.getFirstSpellOfType(SpellType.STATIC_PROJECTILE).get().getDefaultInstance())
+            .displayItems((parameters, output) -> {
+                for (DeferredItem<SpellItem> spell : ModSpells.getSpellsByType(SpellType.STATIC_PROJECTILE)) {
+                    output.accept(spell.get());
+                }
+            }).build());
+
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> SPELL_MODIFIER_TAB = CREATIVE_MODE_TABS.register("spell_modifier_tab", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.noitacraft.spell_modifier"))
+            .withTabsBefore(SPELL_STATIC_PROJECTILE_TAB.getKey())
+            .icon(() -> ModSpells.getFirstSpellOfType(SpellType.MODIFIER).get().getDefaultInstance())
+            .displayItems((parameters, output) -> {
+                for (DeferredItem<SpellItem> spell : ModSpells.getSpellsByType(SpellType.MODIFIER)) {
+                    output.accept(spell.get());
+                }
+            }).build());
+
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> SPELL_MULTICAST_TAB = CREATIVE_MODE_TABS.register("spell_multicast_tab", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.noitacraft.spell_multicast"))
+            .withTabsBefore(SPELL_MODIFIER_TAB.getKey())
+            .icon(() -> ModSpells.getFirstSpellOfType(SpellType.MULTICAST).get().getDefaultInstance())
+            .displayItems((parameters, output) -> {
+                for (DeferredItem<SpellItem> spell : ModSpells.getSpellsByType(SpellType.MULTICAST)) {
+                    output.accept(spell.get());
+                }
+            }).build());
+
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> SPELL_MATERIAL_TAB = CREATIVE_MODE_TABS.register("spell_material_tab", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.noitacraft.spell_material"))
+            .withTabsBefore(SPELL_MULTICAST_TAB.getKey())
+            .icon(() -> ModSpells.getFirstSpellOfType(SpellType.MATERIAL).get().getDefaultInstance())
+            .displayItems((parameters, output) -> {
+                for (DeferredItem<SpellItem> spell : ModSpells.getSpellsByType(SpellType.MATERIAL)) {
+                    output.accept(spell.get());
+                }
+            }).build());
+
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> SPELL_OTHER_TAB = CREATIVE_MODE_TABS.register("spell_other_tab", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.noitacraft.spell_other"))
+            .withTabsBefore(SPELL_MATERIAL_TAB.getKey())
+            .icon(() -> ModSpells.getFirstSpellOfType(SpellType.OTHER).get().getDefaultInstance())
+            .displayItems((parameters, output) -> {
+                for (DeferredItem<SpellItem> spell : ModSpells.getSpellsByType(SpellType.OTHER)) {
+                    output.accept(spell.get());
+                }
+            }).build());
+
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> SPELL_UTILITY_TAB = CREATIVE_MODE_TABS.register("spell_utility_tab", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.noitacraft.spell_utility"))
+            .withTabsBefore(SPELL_OTHER_TAB.getKey())
+            .icon(() -> ModSpells.getFirstSpellOfType(SpellType.UTILITY).get().getDefaultInstance())
+            .displayItems((parameters, output) -> {
+                for (DeferredItem<SpellItem> spell : ModSpells.getSpellsByType(SpellType.UTILITY)) {
+                    output.accept(spell.get());
+                }
+            }).build());
+
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> SPELL_PASSIVE_TAB = CREATIVE_MODE_TABS.register("spell_passive_tab", () -> CreativeModeTab.builder()
+            .title(Component.translatable("itemGroup.noitacraft.spell_passive"))
+            .withTabsBefore(SPELL_UTILITY_TAB.getKey())
+            .icon(() -> ModSpells.getFirstSpellOfType(SpellType.PASSIVE).get().getDefaultInstance())
+            .displayItems((parameters, output) -> {
+                for (DeferredItem<SpellItem> spell : ModSpells.getSpellsByType(SpellType.PASSIVE)) {
                     output.accept(spell.get());
                 }
             }).build());

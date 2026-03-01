@@ -5,24 +5,6 @@
   "block.noitacraft.example_block": "Example Block",
   "item.noitacraft.example_item": "Example Item",
 
-  "item.noitacraft.basic_wand": "Basic Wand",
-  "item.noitacraft.bomb_wand": "Bomb Wand",
-  "item.noitacraft.rapid_fire_wand": "Rapid Fire Wand",
-  "item.noitacraft.shuffle_wand": "Shuffle Wand",
-  "item.noitacraft.magic_missile_wand": "Magic Missile Wand",
-
-  "item.noitacraft.spark_bolt": "Spark Bolt",
-  "item.noitacraft.healing_circle": "Healing Circle",
-  "item.noitacraft.light_modifier": "Light",
-  "item.noitacraft.critical_hit": "Critical Hit",
-  "item.noitacraft.homing_short": "Homing Short",
-  "item.noitacraft.double_cast": "Double Cast",
-  "item.noitacraft.water": "Water",
-  "item.noitacraft.alpha": "Alpha",
-  "item.noitacraft.split_in_two": "Split in Two",
-  "item.noitacraft.wand_refresh": "Wand Refresh",
-  "item.noitacraft.torch": "Torch",
-
   "item.noitacraft.thin_liquid_bucket": "Thin Liquid Bucket",
   "item.noitacraft.thick_liquid_bucket": "Thick Liquid Bucket",
   "item.noitacraft.thin_liquid_bottle": "Thin Liquid Bottle",
@@ -38,5 +20,8 @@
   "noitacraft.configuration.items": "Item List",
   "noitacraft.configuration.logDirtBlock": "Log Dirt Block",
   "noitacraft.configuration.magicNumberIntroduction": "Magic Number Text",
-  "noitacraft.configuration.magicNumber": "Magic Number"
+  "noitacraft.configuration.magicNumber": "Magic Number",
+
+  "item.noitacraft.starter_gift_pack": "Starter Gift Pack",
+  "message.noitacraft.starter_gift.opened": "You opened the starter gift pack!"
 }
