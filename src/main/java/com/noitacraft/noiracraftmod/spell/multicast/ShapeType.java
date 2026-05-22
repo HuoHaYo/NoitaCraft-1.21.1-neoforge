@@ -1,4 +1,4 @@
-package com.noitacraft.noiracraftmod.spell;
+package com.noitacraft.noiracraftmod.spell.multicast;
 
 /**
  * Defines the shape/direction pattern for MULTICAST spells.

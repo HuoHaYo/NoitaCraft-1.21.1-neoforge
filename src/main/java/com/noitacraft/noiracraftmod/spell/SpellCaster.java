@@ -8,6 +8,7 @@ import java.util.Queue;
 import java.util.Random;
 
 import com.noitacraft.noiracraftmod.entity.SpellProjectileEntity;
+import com.noitacraft.noiracraftmod.spell.multicast.ShapeType;
 import com.noitacraft.noiracraftmod.wand.WandData;
 import com.noitacraft.noiracraftmod.wand.WandSpellInventory;
 

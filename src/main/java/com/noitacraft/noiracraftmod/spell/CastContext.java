@@ -1,5 +1,7 @@
 package com.noitacraft.noiracraftmod.spell;
 
+import com.noitacraft.noiracraftmod.spell.multicast.ShapeType;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedList;

@@ -8,6 +8,7 @@ import java.util.Random;
 import com.noitacraft.noiracraftmod.entity.SpellProjectileEntity;
 import com.noitacraft.noiracraftmod.spell.material.MaterialSpellData;
 import com.noitacraft.noiracraftmod.spell.material.MaterialSpellItem;
+import com.noitacraft.noiracraftmod.spell.multicast.MulticastShapeCalculator;
 import com.noitacraft.noiracraftmod.wand.WandData;
 import com.noitacraft.noiracraftmod.wand.WandSpellInventory;
 
@@ -395,7 +396,7 @@ public class SpellCasterEngine {
         int count = ctx.getLoadedSpells().size();
 
         // Calculate directions based on shape type
-        List<Vec3> directions = calculateShapeDirections(
+        List<Vec3> directions = MulticastShapeCalculator.calculateShapeDirections(
             ctx.getCurrentShape(), count, baseLook, ctx.getShapeSpread()
         );
 
@@ -405,132 +406,6 @@ public class SpellCasterEngine {
 
             fireProjectile(level, player, loaded, direction, ctx.getTotalSpread(), hand);
         }
-    }
-
-    /**
-     * Rotate vector v around axis k by angle (radians) using Rodrigues' rotation formula.
-     */
-    private static Vec3 rotateAroundAxis(Vec3 v, Vec3 axis, double angle) {
-        if (axis.lengthSqr() < 1e-8) return v;
-        axis = axis.normalize();
-        double cos = Math.cos(angle);
-        double sin = Math.sin(angle);
-        double dot = v.dot(axis);
-        double k = 1.0 - cos;
-        // cross product: axis × v
-        double cx = axis.y * v.z - axis.z * v.y;
-        double cy = axis.z * v.x - axis.x * v.z;
-        double cz = axis.x * v.y - axis.y * v.x;
-        return new Vec3(
-            v.x * cos + cx * sin + axis.x * dot * k,
-            v.y * cos + cy * sin + axis.y * dot * k,
-            v.z * cos + cz * sin + axis.z * dot * k
-        );
-    }
-
-    /**
-     * Calculate firing directions based on shape type.
-     * Uses player-relative axes: forward = look direction, right = forward × worldUp,
-     * playerUp = right × forward.
-     *
-     * Shapes:
-     *   I_SHAPE   — forward + backward (2 directions)
-     *   Y_SHAPE   — left-front + right-front at ±45° (2 directions)
-     *   T_SHAPE   — forward + left + right at ±90° (3 directions)
-     *   W_SHAPE   — forward + tilted up 30° + tilted down 30° (3 directions)
-     *   CIRCLE    — fully random directions on the unit sphere (count directions)
-     *   PENTAGRAM — 5 evenly-spaced directions in the plane perpendicular to playerUp,
-     *               including forward, at 72° intervals
-     *   SCATTER   — random cone around forward using spread angle (count directions)
-     */
-    private static List<Vec3> calculateShapeDirections(ShapeType shape, int count,
-                                                       Vec3 baseLook, float spread) {
-        // Build player-relative axes
-        Vec3 forward = baseLook;
-        Vec3 worldUp = new Vec3(0, 1, 0);
-        Vec3 rawRight = forward.cross(worldUp);
-        if (rawRight.lengthSqr() < 1e-8) {
-            rawRight = new Vec3(1, 0, 0); // looking straight up/down: default right = east
-        }
-        final Vec3 right = rawRight.normalize();
-        Vec3 playerUp = right.cross(forward).normalize();
-
-        List<Vec3> directions = new ArrayList<>();
-
-        switch (shape) {
-            case I_SHAPE -> {
-                directions.add(forward);
-                directions.add(forward.reverse());
-            }
-            case Y_SHAPE -> {
-                double angle = Math.toRadians(45);
-                directions.add(rotateAroundAxis(forward, playerUp, -angle));
-                directions.add(rotateAroundAxis(forward, playerUp, +angle));
-            }
-            case T_SHAPE -> {
-                double halfPi = Math.PI / 2;
-                directions.add(forward);
-                directions.add(rotateAroundAxis(forward, playerUp, -halfPi));
-                directions.add(rotateAroundAxis(forward, playerUp, +halfPi));
-            }
-            case W_SHAPE -> {
-                double angle = Math.toRadians(30);
-                directions.add(forward);
-                directions.add(rotateAroundAxis(forward, right, +angle));
-                directions.add(rotateAroundAxis(forward, right, -angle));
-            }
-            case CIRCLE -> {
-                for (int i = 0; i < count; i++) {
-                    double theta = 2 * Math.PI * random.nextDouble();
-                    double phi = Math.acos(2 * random.nextDouble() - 1);
-                    directions.add(new Vec3(
-                        Math.cos(theta) * Math.sin(phi),
-                        Math.cos(phi),
-                        Math.sin(theta) * Math.sin(phi)
-                    ));
-                }
-            }
-            case PENTAGRAM -> {
-                double step = 2 * Math.PI / 5;
-                List<Vec3> pentaDirs = new ArrayList<>();
-                for (int i = 0; i < 5; i++) {
-                    pentaDirs.add(rotateAroundAxis(forward, playerUp, i * step));
-                }
-                // Sort by angular distance to forward, ties: up-then-left priority
-                pentaDirs.sort((a, b) -> {
-                    double angleA = Math.acos(Math.abs(a.dot(forward)));
-                    double angleB = Math.acos(Math.abs(b.dot(forward)));
-                    int cmp = Double.compare(angleA, angleB);
-                    if (cmp != 0) return cmp;
-                    // Equal angle: prefer more "up" (larger world-Y component)
-                    cmp = Double.compare(b.y, a.y);
-                    if (cmp != 0) return cmp;
-                    // Same up: prefer more "left" (more negative dot with right vector)
-                    double leftA = -a.dot(right);
-                    double leftB = -b.dot(right);
-                    return Double.compare(leftB, leftA);
-                });
-                directions.addAll(pentaDirs);
-            }
-            case SCATTER -> {
-                float spreadRad = (float) Math.toRadians(spread);
-                for (int i = 0; i < count; i++) {
-                    float randomYaw = (random.nextFloat() - 0.5f) * spreadRad;
-                    float randomPitch = (random.nextFloat() - 0.5f) * spreadRad * 0.5f;
-                    Vec3 dir = rotateAroundAxis(forward, playerUp, randomYaw);
-                    dir = rotateAroundAxis(dir, right, randomPitch);
-                    directions.add(dir);
-                }
-            }
-            default -> {
-                // BURST or NONE: all in same direction
-                for (int i = 0; i < count; i++) {
-                    directions.add(forward);
-                }
-            }
-        }
-
-        return directions;
     }
 
     /**
