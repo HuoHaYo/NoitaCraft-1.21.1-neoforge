@@ -28,3 +28,8 @@ repo
 # IDE
 .claude
 .vscode
+
+# MCP and Skill
+neoforge-dev-1.21.1-mcp-main/
+neoforge-dev-1.21.1-skill-main/
+.mcp.json

@@ -53,7 +53,7 @@ public class WandItem extends Item {
         }
 
         if (!level.isClientSide && level instanceof ServerLevel serverLevel) {
-            CastContext.CastResult result = SpellCasterEngine.cast(serverLevel, player, stack, wandData);
+            CastContext.CastResult result = SpellCasterEngine.cast(serverLevel, player, stack, wandData, hand);
 
             WandData newData = wandData.withLastCastStatus(result.status);
 

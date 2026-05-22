@@ -73,5 +73,22 @@
   "spelltype.noitacraft.passive": "被动",
 
   "item.noitacraft.starter_gift_pack": "新手礼包",
-  "message.noitacraft.starter_gift.opened": "你打开了新手礼包！"
+  "message.noitacraft.starter_gift.opened": "你打开了新手礼包！",
+
+  "item.noitacraft.material_spell_filled": "%s材料法术",
+
+  "action_material_blank": "空白材料法术",
+  "actiondesc_material_blank": "不放置任何方块",
+  "action_material_dirt": "泥土材料法术",
+  "actiondesc_material_dirt": "放置泥土方块",
+  "action_material_iron": "铁块材料法术",
+  "actiondesc_material_iron": "放置铁块",
+  "action_material_tnt": "TNT材料法术",
+  "actiondesc_material_tnt": "放置TNT方块",
+
+  "tooltip.noitacraft.material_spell.block": "方块：%s",
+  "tooltip.noitacraft.material_spell.blank": "空白（未设置方块）",
+  "tooltip.noitacraft.material_spell.uses": "剩余施放次数：%s/%s",
+  "tooltip.noitacraft.material_spell.charge_hint": "手持右键方块充能",
+  "tooltip.noitacraft.material_spell.wrong_block": "该法术已绑定不同方块类型！"
 }

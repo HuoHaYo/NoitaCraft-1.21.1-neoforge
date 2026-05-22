@@ -106,6 +106,11 @@ public record SpellData(
             spellCount, isUnlimited, flags, triggerCount, damage, speed);
     }
 
+    public SpellData withMaxUses(int newMaxUses) {
+        return new SpellData(id, type, manaCost, castDelay, rechargeTime, uses, newMaxUses, spread,
+            spellCount, isUnlimited, flags, triggerCount, damage, speed);
+    }
+
     public boolean hasUses() {
         return isUnlimited || uses > 0;
     }

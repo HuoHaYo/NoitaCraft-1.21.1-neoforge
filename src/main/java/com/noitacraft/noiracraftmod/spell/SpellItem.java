@@ -102,12 +102,26 @@ public class SpellItem extends Item {
     @SuppressWarnings("unchecked")
     public SpellData getSpellData(ItemStack stack) {
         DataComponentType<SpellData> type = (DataComponentType<SpellData>) ModSpellComponents.SPELL_DATA.get();
-        SpellData data = stack.get(type);
-        if (data == null) {
-            data = spellDataSupplier.get();
-            stack.set(type, data);
+        SpellData persisted = stack.get(type);
+        SpellData fresh = spellDataSupplier.get();
+
+        if (persisted != null) {
+            // Preserve dynamic runtime state (uses, maxUses) from persisted data,
+            // but regenerate static definition fields (shape, type, mana cost, etc.)
+            // from the supplier. This ensures code changes to spell definitions
+            // propagate to existing items without losing usage counts.
+            if (persisted.uses() != fresh.uses() || persisted.maxUses() != fresh.maxUses()) {
+                SpellData merged = fresh.withUses(persisted.uses());
+                if (persisted.maxUses() > fresh.maxUses()) {
+                    merged = merged.withMaxUses(persisted.maxUses());
+                }
+                stack.set(type, merged);
+                return merged;
+            }
         }
-        return data;
+
+        stack.set(type, fresh);
+        return fresh;
     }
 
     @SuppressWarnings("unchecked")

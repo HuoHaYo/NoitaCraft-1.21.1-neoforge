@@ -1,6 +1,7 @@
 package com.noitacraft.noiracraftmod.spell;
 
 import com.noitacraft.noiracraftmod.NoitaCraft;
+import com.noitacraft.noiracraftmod.spell.material.MaterialSpellItem;
 
 import net.minecraft.world.item.Item;
 import net.neoforged.neoforge.registries.DeferredItem;
@@ -56,11 +57,23 @@ public class ModSpells {
             return;
         }
 
-        DeferredItem<SpellItem> spellItem = SPELLS.register("spell_" + id,
+        DeferredItem<SpellItem> spellItem;
+        if (definition.getType() == SpellType.MATERIAL) {
+            spellItem = castMaterial(SPELLS.register("spell_" + id,
+                () -> new MaterialSpellItem(new Item.Properties(), definition::createSpellData,
+                    definition.getBlockId(), definition.isFluid(), definition.getTintColor())));
+        } else {
+            spellItem = SPELLS.register("spell_" + id,
                 () -> new SpellItem(new Item.Properties(), definition::createSpellData));
+        }
 
         SPELLS_BY_ID.put(id, spellItem);
         SPELLS_BY_TYPE.computeIfAbsent(definition.getType(), k -> new ArrayList<>()).add(spellItem);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static DeferredItem<SpellItem> castMaterial(DeferredItem<?> item) {
+        return (DeferredItem<SpellItem>) item;
     }
 
     public static DeferredItem<SpellItem> getSpell(String id) {

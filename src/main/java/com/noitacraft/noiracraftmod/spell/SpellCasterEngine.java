@@ -6,11 +6,14 @@ import java.util.List;
 import java.util.Random;
 
 import com.noitacraft.noiracraftmod.entity.SpellProjectileEntity;
+import com.noitacraft.noiracraftmod.spell.material.MaterialSpellData;
+import com.noitacraft.noiracraftmod.spell.material.MaterialSpellItem;
 import com.noitacraft.noiracraftmod.wand.WandData;
 import com.noitacraft.noiracraftmod.wand.WandSpellInventory;
 
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
@@ -35,7 +38,7 @@ public class SpellCasterEngine {
      * Main entry point for casting spells from a wand
      */
     public static CastContext.CastResult cast(ServerLevel level, Player player,
-                                              ItemStack wandStack, WandData wandData) {
+                                              ItemStack wandStack, WandData wandData, InteractionHand hand) {
         // Get spells from wand inventory
         @SuppressWarnings("unchecked")
         DataComponentType<WandSpellInventory> type =
@@ -94,7 +97,7 @@ public class SpellCasterEngine {
         }
 
         // Fire all loaded spells
-        fireLoadedSpells(level, player, ctx);
+        fireLoadedSpells(level, player, ctx, hand);
 
         return ctx.getResult();
     }
@@ -180,7 +183,8 @@ public class SpellCasterEngine {
                 // They were already processed at the start
                 ctx.decrementReadCount();
             }
-            case MATERIAL, UTILITY, OTHER -> processOtherSpell(ctx, stack, data);
+            case MATERIAL -> processMaterialSpell(ctx, stack, data, item);
+            case UTILITY, OTHER -> processOtherSpell(ctx, stack, data);
         }
     }
 
@@ -345,6 +349,27 @@ public class SpellCasterEngine {
     }
 
     /**
+     * Process a material spell — fires a projectile that places a block on impact.
+     * Uses are consumed at cast time, consistent with projectile spells.
+     */
+    private static void processMaterialSpell(CastContext ctx, ItemStack stack,
+                                              SpellData data, SpellItem item) {
+        ctx.decrementReadCount();
+
+        ctx.addManaCost(data.manaCost());
+        ctx.addCastDelay(data.castDelay());
+        ctx.updateRechargeTime(data.rechargeTime());
+        ctx.addSpread(data.spread());
+
+        ctx.loadProjectile(stack, data, 0);
+        ctx.markAsCasted(stack);
+
+        if (item instanceof MaterialSpellItem matItem) {
+            matItem.consumePlacementUse(stack);
+        }
+    }
+
+    /**
      * Process other spell types (material, utility, etc.)
      */
     private static void processOtherSpell(CastContext ctx, ItemStack stack, SpellData data) {
@@ -361,7 +386,7 @@ public class SpellCasterEngine {
     /**
      * Fire all loaded spells
      */
-    private static void fireLoadedSpells(ServerLevel level, Player player, CastContext ctx) {
+    private static void fireLoadedSpells(ServerLevel level, Player player, CastContext ctx, InteractionHand hand) {
         if (ctx.getLoadedSpells().isEmpty()) {
             return;
         }
@@ -378,57 +403,129 @@ public class SpellCasterEngine {
             CastContext.LoadedSpell loaded = ctx.getLoadedSpells().get(i);
             Vec3 direction = directions.get(i % directions.size());
 
-            fireProjectile(level, player, loaded, direction, ctx.getTotalSpread());
+            fireProjectile(level, player, loaded, direction, ctx.getTotalSpread(), hand);
         }
     }
 
     /**
-     * Calculate firing directions based on shape type
+     * Rotate vector v around axis k by angle (radians) using Rodrigues' rotation formula.
+     */
+    private static Vec3 rotateAroundAxis(Vec3 v, Vec3 axis, double angle) {
+        if (axis.lengthSqr() < 1e-8) return v;
+        axis = axis.normalize();
+        double cos = Math.cos(angle);
+        double sin = Math.sin(angle);
+        double dot = v.dot(axis);
+        double k = 1.0 - cos;
+        // cross product: axis × v
+        double cx = axis.y * v.z - axis.z * v.y;
+        double cy = axis.z * v.x - axis.x * v.z;
+        double cz = axis.x * v.y - axis.y * v.x;
+        return new Vec3(
+            v.x * cos + cx * sin + axis.x * dot * k,
+            v.y * cos + cy * sin + axis.y * dot * k,
+            v.z * cos + cz * sin + axis.z * dot * k
+        );
+    }
+
+    /**
+     * Calculate firing directions based on shape type.
+     * Uses player-relative axes: forward = look direction, right = forward × worldUp,
+     * playerUp = right × forward.
+     *
+     * Shapes:
+     *   I_SHAPE   — forward + backward (2 directions)
+     *   Y_SHAPE   — left-front + right-front at ±45° (2 directions)
+     *   T_SHAPE   — forward + left + right at ±90° (3 directions)
+     *   W_SHAPE   — forward + tilted up 30° + tilted down 30° (3 directions)
+     *   CIRCLE    — fully random directions on the unit sphere (count directions)
+     *   PENTAGRAM — 5 evenly-spaced directions in the plane perpendicular to playerUp,
+     *               including forward, at 72° intervals
+     *   SCATTER   — random cone around forward using spread angle (count directions)
      */
     private static List<Vec3> calculateShapeDirections(ShapeType shape, int count,
                                                        Vec3 baseLook, float spread) {
+        // Build player-relative axes
+        Vec3 forward = baseLook;
+        Vec3 worldUp = new Vec3(0, 1, 0);
+        Vec3 rawRight = forward.cross(worldUp);
+        if (rawRight.lengthSqr() < 1e-8) {
+            rawRight = new Vec3(1, 0, 0); // looking straight up/down: default right = east
+        }
+        final Vec3 right = rawRight.normalize();
+        Vec3 playerUp = right.cross(forward).normalize();
+
         List<Vec3> directions = new ArrayList<>();
 
         switch (shape) {
             case I_SHAPE -> {
-                directions.add(baseLook);
-                directions.add(baseLook.reverse());
+                directions.add(forward);
+                directions.add(forward.reverse());
             }
             case Y_SHAPE -> {
-                directions.add(baseLook.yRot((float) Math.toRadians(-45)));
-                directions.add(baseLook.yRot((float) Math.toRadians(45)));
+                double angle = Math.toRadians(45);
+                directions.add(rotateAroundAxis(forward, playerUp, -angle));
+                directions.add(rotateAroundAxis(forward, playerUp, +angle));
             }
             case T_SHAPE -> {
-                directions.add(baseLook);
-                directions.add(baseLook.yRot((float) Math.toRadians(-90)));
-                directions.add(baseLook.yRot((float) Math.toRadians(90)));
+                double halfPi = Math.PI / 2;
+                directions.add(forward);
+                directions.add(rotateAroundAxis(forward, playerUp, -halfPi));
+                directions.add(rotateAroundAxis(forward, playerUp, +halfPi));
             }
             case W_SHAPE -> {
-                directions.add(baseLook);
-                directions.add(baseLook.xRot((float) Math.toRadians(-45)));
-                directions.add(baseLook.xRot((float) Math.toRadians(45)));
+                double angle = Math.toRadians(30);
+                directions.add(forward);
+                directions.add(rotateAroundAxis(forward, right, +angle));
+                directions.add(rotateAroundAxis(forward, right, -angle));
             }
-            case CIRCLE, PENTAGRAM -> {
-                directions.add(baseLook);
-                directions.add(baseLook.reverse());
-                directions.add(baseLook.yRot((float) Math.toRadians(-90)));
-                directions.add(baseLook.yRot((float) Math.toRadians(90)));
-                directions.add(baseLook.xRot((float) Math.toRadians(-90)));
-                directions.add(baseLook.xRot((float) Math.toRadians(90)));
+            case CIRCLE -> {
+                for (int i = 0; i < count; i++) {
+                    double theta = 2 * Math.PI * random.nextDouble();
+                    double phi = Math.acos(2 * random.nextDouble() - 1);
+                    directions.add(new Vec3(
+                        Math.cos(theta) * Math.sin(phi),
+                        Math.cos(phi),
+                        Math.sin(theta) * Math.sin(phi)
+                    ));
+                }
+            }
+            case PENTAGRAM -> {
+                double step = 2 * Math.PI / 5;
+                List<Vec3> pentaDirs = new ArrayList<>();
+                for (int i = 0; i < 5; i++) {
+                    pentaDirs.add(rotateAroundAxis(forward, playerUp, i * step));
+                }
+                // Sort by angular distance to forward, ties: up-then-left priority
+                pentaDirs.sort((a, b) -> {
+                    double angleA = Math.acos(Math.abs(a.dot(forward)));
+                    double angleB = Math.acos(Math.abs(b.dot(forward)));
+                    int cmp = Double.compare(angleA, angleB);
+                    if (cmp != 0) return cmp;
+                    // Equal angle: prefer more "up" (larger world-Y component)
+                    cmp = Double.compare(b.y, a.y);
+                    if (cmp != 0) return cmp;
+                    // Same up: prefer more "left" (more negative dot with right vector)
+                    double leftA = -a.dot(right);
+                    double leftB = -b.dot(right);
+                    return Double.compare(leftB, leftA);
+                });
+                directions.addAll(pentaDirs);
             }
             case SCATTER -> {
                 float spreadRad = (float) Math.toRadians(spread);
                 for (int i = 0; i < count; i++) {
-                    float randomAngle = (random.nextFloat() - 0.5f) * spreadRad;
+                    float randomYaw = (random.nextFloat() - 0.5f) * spreadRad;
                     float randomPitch = (random.nextFloat() - 0.5f) * spreadRad * 0.5f;
-                    Vec3 dir = baseLook.yRot(randomAngle).xRot(randomPitch);
+                    Vec3 dir = rotateAroundAxis(forward, playerUp, randomYaw);
+                    dir = rotateAroundAxis(dir, right, randomPitch);
                     directions.add(dir);
                 }
             }
             default -> {
                 // BURST or NONE: all in same direction
                 for (int i = 0; i < count; i++) {
-                    directions.add(baseLook);
+                    directions.add(forward);
                 }
             }
         }
@@ -441,23 +538,30 @@ public class SpellCasterEngine {
      */
     private static void fireProjectile(ServerLevel level, Player player,
                                        CastContext.LoadedSpell loaded,
-                                       Vec3 direction, float spread) {
+                                       Vec3 direction, float spread, InteractionHand hand) {
         SpellData data = loaded.spellData;
 
-        // Create projectile entity
-        SpellProjectileEntity projectile = new SpellProjectileEntity(level, player, direction, data);
+        // Apply spread: rotate direction by random yaw/pitch proportional to total spread
+        if (spread > 0) {
+            float spreadRad = (float) Math.toRadians(spread);
+            float randomYaw = (random.nextFloat() - 0.5f) * spreadRad;
+            float randomPitch = (random.nextFloat() - 0.5f) * spreadRad * 0.5f;
+            direction = direction.yRot(randomYaw).xRot(randomPitch);
+        }
+
+        // Create projectile entity with spread-adjusted direction
+        SpellProjectileEntity projectile = new SpellProjectileEntity(level, player, direction, data, hand);
+
+        // Transfer material spell data to projectile
+        if (loaded.sourceStack.getItem() instanceof MaterialSpellItem matItem) {
+            MaterialSpellData matData = matItem.getMaterialData(loaded.sourceStack);
+            projectile.setMaterialBlockId(matData.blockId());
+            projectile.setTintColor(matData.tintColor());
+        }
 
         // Apply modifiers
         for (SpellModifierData mod : loaded.modifiers) {
             applyModifier(projectile, mod);
-        }
-
-        // Apply spread variation
-        if (spread > 0) {
-            float spreadRad = (float) Math.toRadians(spread);
-            float randomAngle = (random.nextFloat() - 0.5f) * spreadRad;
-            float randomPitch = (random.nextFloat() - 0.5f) * spreadRad * 0.5f;
-            // projectile.applySpread(randomAngle, randomPitch);
         }
 
         level.addFreshEntity(projectile);

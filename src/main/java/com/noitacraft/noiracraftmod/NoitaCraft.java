@@ -3,12 +3,14 @@ package com.noitacraft.noiracraftmod;
 import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
+import com.noitacraft.noiracraftmod.data.ModAttachments;
 import com.noitacraft.noiracraftmod.entity.ModEntities;
 import com.noitacraft.noiracraftmod.fluid.ModBlockEntities;
 import com.noitacraft.noiracraftmod.fluid.ModFluidBlocks;
 import com.noitacraft.noiracraftmod.fluid.ModFluidItems;
 import com.noitacraft.noiracraftmod.fluid.ModFluids;
 import com.noitacraft.noiracraftmod.item.StarterGiftPackItem;
+import com.noitacraft.noiracraftmod.recipe.ModRecipes;
 import com.noitacraft.noiracraftmod.spell.ModSpellComponents;
 import com.noitacraft.noiracraftmod.spell.ModSpells;
 import com.noitacraft.noiracraftmod.spell.SpellItem;
@@ -201,6 +203,7 @@ public class NoitaCraft {
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);
         CREATIVE_MODE_TABS.register(modEventBus);
+        ModAttachments.register(modEventBus);
         ModWands.WANDS.register(modEventBus);
         ModDataComponents.register(modEventBus);
         ModSpells.SPELLS.register(modEventBus);
@@ -211,6 +214,7 @@ public class NoitaCraft {
         ModFluidBlocks.FLUID_BLOCKS.register(modEventBus);
         ModFluidItems.FLUID_ITEMS.register(modEventBus);
         ModBlockEntities.register(modEventBus);
+        ModRecipes.register(modEventBus);
 
         NeoForge.EVENT_BUS.register(LootTableModifier.class);
         NeoForge.EVENT_BUS.register(SpawnChestGenerator.class);

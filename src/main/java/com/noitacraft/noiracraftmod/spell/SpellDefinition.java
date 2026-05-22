@@ -43,6 +43,10 @@ public class SpellDefinition {
     private final float damageMultiplier;
     private final float speedMultiplier;
     private final int modifierApplications;
+    // Material spell fields
+    private final String blockId;
+    private final boolean isFluid;
+    private final int tintColor;
 
     public SpellDefinition(String id, String name, String description, String texture,
                           SpellType type, int manaCost, int castDelay, int rechargeTime,
@@ -53,7 +57,8 @@ public class SpellDefinition {
                           boolean isTriggered, int triggerCount, float damage, float speed,
                           float explosionRadius, boolean isAlwaysCast,
                           float manaCostModifier, float damageMultiplier, float speedMultiplier,
-                          int modifierApplications) {
+                          int modifierApplications,
+                          String blockId, boolean isFluid, int tintColor) {
         this.id = id;
         this.name = name;
         this.description = description;
@@ -83,6 +88,9 @@ public class SpellDefinition {
         this.damageMultiplier = damageMultiplier;
         this.speedMultiplier = speedMultiplier;
         this.modifierApplications = modifierApplications;
+        this.blockId = blockId;
+        this.isFluid = isFluid;
+        this.tintColor = tintColor;
     }
 
     // Backward compatible constructor
@@ -95,7 +103,8 @@ public class SpellDefinition {
              maxUses, spread, spellCount, isUnlimited, price, spawnLevels, spawnProbabilities,
              neverUnlimited, spawnRequiresFlag, ShapeType.NONE, false,
              false, 0, 0.0f, 1.0f, 0.0f, false,
-             0.0f, 1.0f, 1.0f, 1);
+             0.0f, 1.0f, 1.0f, 1,
+             "", false, 0xFFFFFFFF);
     }
 
     // Getters
@@ -128,6 +137,9 @@ public class SpellDefinition {
     public float getDamageMultiplier() { return damageMultiplier; }
     public float getSpeedMultiplier() { return speedMultiplier; }
     public int getModifierApplications() { return modifierApplications; }
+    public String getBlockId() { return blockId; }
+    public boolean isFluid() { return isFluid; }
+    public int getTintColor() { return tintColor; }
 
     public SpellData createSpellData() {
         SpellData.Builder builder = SpellData.builder(id.toLowerCase(), type)
@@ -136,10 +148,10 @@ public class SpellDefinition {
                 .rechargeTime(rechargeTime)
                 .spread(spread)
                 .spellCount(spellCount)
-                .shapeType(shapeType)
                 .exhaustive(isExhaustive)
                 .triggered(isTriggered)
                 .triggerCount(triggerCount)
+                .shapeType(shapeType)   // MUST be after triggerCount: shapeType overwrites triggerCount with ordinal
                 .damage(damage)
                 .speed(speed)
                 .alwaysCast(isAlwaysCast);
@@ -246,12 +258,17 @@ public class SpellDefinition {
         float speedMultiplier = json.has("speed_multiplier") ? json.get("speed_multiplier").getAsFloat() : 1.0f;
         int modifierApplications = json.has("modifier_applications") ? json.get("modifier_applications").getAsInt() : 1;
 
+        // Material spell fields
+        String blockId = json.has("block_id") ? json.get("block_id").getAsString() : "";
+        boolean isFluid = json.has("is_fluid") && json.get("is_fluid").getAsBoolean();
+        int tintColor = json.has("tint_color") ? json.get("tint_color").getAsInt() : 0xFFFFFFFF;
+
         return new SpellDefinition(id, name, description, texture, type, manaCost, castDelay,
                 rechargeTime, maxUses, spread, spellCount, isUnlimited, price,
                 spawnLevels, spawnProbabilities, neverUnlimited, spawnRequiresFlag,
                 shapeType, isExhaustive, isTriggered, triggerCount, damage, speed,
                 explosionRadius, isAlwaysCast, manaCostModifier, damageMultiplier,
-                speedMultiplier, modifierApplications);
+                speedMultiplier, modifierApplications, blockId, isFluid, tintColor);
     }
 
     public JsonObject toJson() {
@@ -296,6 +313,15 @@ public class SpellDefinition {
         }
         if (isAlwaysCast) {
             json.addProperty("always_cast", true);
+        }
+        if (!blockId.isEmpty()) {
+            json.addProperty("block_id", blockId);
+        }
+        if (isFluid) {
+            json.addProperty("is_fluid", true);
+        }
+        if (tintColor != 0xFFFFFFFF) {
+            json.addProperty("tint_color", tintColor);
         }
 
         JsonArray levelsArray = new JsonArray();

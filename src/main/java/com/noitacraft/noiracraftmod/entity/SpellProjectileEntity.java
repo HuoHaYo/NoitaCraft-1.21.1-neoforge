@@ -2,14 +2,19 @@ package com.noitacraft.noiracraftmod.entity;
 
 import java.util.List;
 
+import com.noitacraft.noiracraftmod.spell.material.BlockStrength;
 import com.noitacraft.noiracraftmod.spell.SpellData;
 import com.noitacraft.noiracraftmod.spell.SpellType;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -18,6 +23,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractHurtingProjectile;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -31,6 +38,8 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
     private static final EntityDataAccessor<Float> DATA_HOMING_STRENGTH = SynchedEntityData.defineId(SpellProjectileEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> DATA_LIGHT = SynchedEntityData.defineId(SpellProjectileEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Float> DATA_EXPLOSION_RADIUS = SynchedEntityData.defineId(SpellProjectileEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<String> DATA_MATERIAL_BLOCK_ID = SynchedEntityData.defineId(SpellProjectileEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<Integer> DATA_TINT_COLOR = SynchedEntityData.defineId(SpellProjectileEntity.class, EntityDataSerializers.INT);
 
     private int ticksAlive = 0;
     private float projectileSpeed = 1.5f;
@@ -42,16 +51,54 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
     }
 
     public SpellProjectileEntity(Level level, Player shooter, Vec3 direction, SpellData spellData) {
+        this(level, shooter, direction, spellData, InteractionHand.MAIN_HAND);
+    }
+
+    public SpellProjectileEntity(Level level, Player shooter, Vec3 direction, SpellData spellData, InteractionHand hand) {
         super(ModEntities.SPELL_PROJECTILE.get(), level);
         this.setOwner(shooter);
-        this.setPos(shooter.getX(), shooter.getEyeY() - 0.1, shooter.getZ());
+
+        // 计算手部位置
+        Vec3 handPos = calculateHandPosition(shooter, hand);
+        this.setPos(handPos.x, handPos.y, handPos.z);
         this.setSpellData(spellData);
-        
+
         float speed = spellData != null ? 1.5f : 1.0f;
         this.projectileSpeed = speed;
-        
+
         Vec3 normalizedDir = direction.normalize();
         this.shoot(normalizedDir.x, normalizedDir.y, normalizedDir.z, speed, 0.0f);
+    }
+
+    /**
+     * 计算玩家手部位置
+     * @param player 玩家
+     * @param hand 使用的手（主手/副手）
+     * @return 手部在世界中的位置
+     */
+    private static Vec3 calculateHandPosition(Player player, InteractionHand hand) {
+        // 手部高度：眼睛下约 0.4 格（头部下一格）
+        double handHeight = player.getEyeY() - 0.4;
+
+        // 根据玩家朝向计算侧向偏移
+        float yaw = player.getYRot();
+        float yawRad = (float) Math.toRadians(yaw);
+
+        // 手部侧向偏移：主手 +0.3，副手 -0.3
+        boolean isMainHand = hand == InteractionHand.MAIN_HAND;
+        float sideOffset = isMainHand ? 0.3f : -0.3f;
+
+        // 根据玩家朝向旋转侧向偏移
+        double offsetX = -Math.sin(yawRad) * sideOffset;
+        double offsetZ = Math.cos(yawRad) * sideOffset;
+
+        // 向玩家朝向方向偏移一格，防止与玩家碰撞体积重合
+        Vec3 lookVec = player.getLookAngle();
+        double forwardOffset = 1.0;
+        offsetX += lookVec.x * forwardOffset;
+        offsetZ += lookVec.z * forwardOffset;
+
+        return new Vec3(player.getX() + offsetX, handHeight, player.getZ() + offsetZ);
     }
 
     @Override
@@ -64,6 +111,8 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         builder.define(DATA_HOMING_STRENGTH, 0.0f);
         builder.define(DATA_LIGHT, false);
         builder.define(DATA_EXPLOSION_RADIUS, 0.0f);
+        builder.define(DATA_MATERIAL_BLOCK_ID, "");
+        builder.define(DATA_TINT_COLOR, 0xFFFFFFFF);
     }
 
     public void setSpellData(SpellData data) {
@@ -101,6 +150,26 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
 
     public void setSpellChain(List<SpellData> chain) {
         this.spellChain = chain;
+    }
+
+    public String getSpellId() {
+        return this.entityData.get(DATA_SPELL_ID);
+    }
+
+    public void setMaterialBlockId(String blockId) {
+        this.entityData.set(DATA_MATERIAL_BLOCK_ID, blockId);
+    }
+
+    public String getMaterialBlockId() {
+        return this.entityData.get(DATA_MATERIAL_BLOCK_ID);
+    }
+
+    public void setTintColor(int color) {
+        this.entityData.set(DATA_TINT_COLOR, color);
+    }
+
+    public int getTintColor() {
+        return this.entityData.get(DATA_TINT_COLOR);
     }
 
     @Override
@@ -191,13 +260,51 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
     @Override
     protected void onHitBlock(BlockHitResult result) {
         super.onHitBlock(result);
-        
+
+        String materialBlockId = this.entityData.get(DATA_MATERIAL_BLOCK_ID);
+        if (!materialBlockId.isEmpty()) {
+            if (!this.level().isClientSide) {
+                placeMaterialBlock(materialBlockId, result);
+            }
+            this.discard();
+            return;
+        }
+
         float explosionRadius = this.entityData.get(DATA_EXPLOSION_RADIUS);
         if (explosionRadius > 0) {
             this.level().explode(this, this.getX(), this.getY(), this.getZ(), explosionRadius, Level.ExplosionInteraction.MOB);
         }
-        
+
         this.discard();
+    }
+
+    private void placeMaterialBlock(String blockId, BlockHitResult result) {
+        BlockState spellState = BuiltInRegistries.BLOCK
+            .get(ResourceLocation.parse(blockId)).defaultBlockState();
+        if (spellState.isAir()) return;
+
+        BlockPos targetPos = result.getBlockPos().relative(result.getDirection());
+        BlockState existing = this.level().getBlockState(targetPos);
+
+        if (BlockStrength.canReplaceExisting(spellState, existing)) {
+            if (!existing.isAir()) {
+                boolean dropItems = existing.getBlock() != Blocks.BEDROCK;
+                this.level().destroyBlock(targetPos, dropItems);
+            }
+            this.level().setBlock(targetPos, spellState, 3);
+        } else {
+            BlockPos[] neighbors = {
+                targetPos.above(), targetPos.below(),
+                targetPos.north(), targetPos.south(),
+                targetPos.east(), targetPos.west()
+            };
+            for (BlockPos neighbor : neighbors) {
+                if (this.level().getBlockState(neighbor).isAir()) {
+                    this.level().setBlock(neighbor, spellState, 3);
+                    return;
+                }
+            }
+        }
     }
 
     @Override
@@ -232,6 +339,8 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         tag.putBoolean("Light", this.entityData.get(DATA_LIGHT));
         tag.putFloat("ExplosionRadius", this.entityData.get(DATA_EXPLOSION_RADIUS));
         tag.putFloat("Speed", this.projectileSpeed);
+        tag.putString("MaterialBlockId", this.entityData.get(DATA_MATERIAL_BLOCK_ID));
+        tag.putInt("TintColor", this.entityData.get(DATA_TINT_COLOR));
     }
 
     @Override
@@ -245,5 +354,7 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         this.entityData.set(DATA_LIGHT, tag.getBoolean("Light"));
         this.entityData.set(DATA_EXPLOSION_RADIUS, tag.getFloat("ExplosionRadius"));
         this.projectileSpeed = tag.getFloat("Speed");
+        this.entityData.set(DATA_MATERIAL_BLOCK_ID, tag.getString("MaterialBlockId"));
+        this.entityData.set(DATA_TINT_COLOR, tag.getInt("TintColor"));
     }
 }

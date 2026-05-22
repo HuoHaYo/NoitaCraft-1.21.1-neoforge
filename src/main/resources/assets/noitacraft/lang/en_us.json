@@ -23,5 +23,22 @@
   "noitacraft.configuration.magicNumber": "Magic Number",
 
   "item.noitacraft.starter_gift_pack": "Starter Gift Pack",
-  "message.noitacraft.starter_gift.opened": "You opened the starter gift pack!"
+  "message.noitacraft.starter_gift.opened": "You opened the starter gift pack!",
+
+  "item.noitacraft.material_spell_filled": "%s Material Spell",
+
+  "action_material_blank": "Blank Material Spell",
+  "actiondesc_material_blank": "Places no block",
+  "action_material_dirt": "Dirt Material Spell",
+  "actiondesc_material_dirt": "Places a dirt block",
+  "action_material_iron": "Iron Block Material Spell",
+  "actiondesc_material_iron": "Places an iron block",
+  "action_material_tnt": "TNT Material Spell",
+  "actiondesc_material_tnt": "Places a TNT block",
+
+  "tooltip.noitacraft.material_spell.block": "Block: %s",
+  "tooltip.noitacraft.material_spell.blank": "Blank (No Block Set)",
+  "tooltip.noitacraft.material_spell.uses": "Remaining Uses: %s/%s",
+  "tooltip.noitacraft.material_spell.charge_hint": "Right-click a block to charge",
+  "tooltip.noitacraft.material_spell.wrong_block": "This spell is bound to a different block type!"
 }
