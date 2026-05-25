@@ -1418,6 +1418,47 @@
 - [ ] **15.4 配置数据驱动** — 法术/天赋/物品从 JSON 加载（而非硬编码）
 - [ ] **15.5 API 设计** — 为其他模组提供 Spell API 扩展点
 - [ ] **15.6 文档完善** — 每个系统的 .md 文档 (如 multicast.md)
+- [ ] **15.7 Debug监视器/调试器** — 可视化施法状态与投射物追踪
+  - **用途**: 实时调试法杖施法流程、法术状态变化、投射物生命周期
+  - **监视对象 ① — 法杖状态 (Wand)**:
+    - 冷却倒计时 (castDelay = N ticks, 精确到0.05s)
+    - 充能倒计时 (rechargeTime = N ticks)
+    - 当前法力 / 最大法力 (currentMana / manaMax)
+    - 每次施法的处理过程: 队列排列顺序 → loadedSpells → 发射 → 蓝耗结算
+    - 乱序标记 (shuffle: true/false) 及每次充能后洗牌结果
+    - 施法数 / 读法数 / 触发数的实时变化
+  - **监视对象 ② — 每个法术 (Spell)**:
+    - 法杖槽位索引 (slot index, 0-based)
+    - 法术ID + SpellType
+    - 当前使用次数 / 最大使用次数 (uses / maxUses)
+    - 是否被读取 / 是否被施放 (read? casted?)
+    - 修正法术: 修饰数剩余 (remainingApplications) 及其影响的目标
+    - 触发法术: 触发类型 (HIT/TIMER/DEATH) + 载荷法术列表
+    - Divide By: 当前 divideFactor 乘法叠加值
+    - Material: blockId + 剩余次数
+  - **监视对象 ③ — 每个投射物 (Projectile)**:
+    - 生成位置 (x, y, z) 和生成时间 (world tick)
+    - 初始方向 (pitch, yaw) 和速度 (velocity)
+    - 每 tick: 当前位置、速度、存活 tick 数
+    - 修正修饰列表 (light, homing, crit, speed_up, damage_up...)
+    - 载荷法术数量 (HIT/N, TIMER/N, DEATH/N)
+    - 消失时: 消失原因 (命中方块 / 命中实体 / 超时 / 死亡触发)，总存活 tick
+    - Material类: 携带的方块类型 + 放置目标位置 + 是否放置成功
+  - **输出方式**:
+    - 方式1: 游戏内 HUD overlay — 右键法杖时在屏幕侧边显示实时状态面板（类似 Noita 的调试 HUD）
+    - 方式2: 控制台/日志输出 — 可选 `[NoitaCraft-Debug]` 前缀的结构化日志输出到 `logs/debug.log`
+    - 方式3 (可选未来): 外部 WebSocket 面板 — 实时连接到浏览器面板查看
+  - **配置开关**:
+    - `noitacraft.common.toml` → `debugMode = true/false` (默认 false)
+    - `debugHudEnabled = true/false` (默认 true, debugMode=true时生效)
+    - `debugLogEnabled = true/false` (默认 false, 详细日志输出)
+    - `debugProjectileTrail = true/false` (默认 false, 是否渲染投射物飞行轨迹粒子)
+  - **实现要点**:
+    - Debug 数据收集通过 `CastContext` 和 `SpellProjectileEntity` 的钩子方法注入
+    - 避免在非 debug 模式下产生任何性能开销 (if(DEBUG) 守卫)
+    - HUD overlay 使用 Forge overlay 事件 + Minecraft `GuiGraphics` 渲染
+    - 投射物追踪通过全局 `Map<UUID, ProjectileDebugInfo>` 维护
+    - 配置通过 NeoForge `ModConfigSpec` 定义，`/noitacraft debug` 命令可运行时切换
 
 ---
 
@@ -1457,4 +1498,4 @@
 ---
 
 > 最后更新: 2026-05-26
-> 总计: 15个大类, 440+子任务, 覆盖514法术/105天赋/100+敌人/150+群系/天空8层/地狱8层/3条水平路径
+> 总计: 15个大类, 450+子任务, 覆盖514法术/105天赋/100+敌人/150+群系/天空8层/地狱8层/3条水平路径
