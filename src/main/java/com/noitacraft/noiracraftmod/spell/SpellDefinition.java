@@ -152,10 +152,14 @@ public class SpellDefinition {
                 .exhaustive(isExhaustive)
                 .triggered(isTriggered)
                 .triggerCount(triggerCount)
-                .shapeType(shapeType)   // MUST be after triggerCount: shapeType overwrites triggerCount with ordinal
                 .damage(damage)
                 .speed(speed)
                 .alwaysCast(isAlwaysCast);
+
+        // shapeType() overwrites triggerCount with ShapeType.ordinal() — only call for MULTICAST
+        if (type == SpellType.MULTICAST) {
+            builder.shapeType(shapeType);
+        }
 
         if (isUnlimited && !neverUnlimited) {
             builder.unlimited();

@@ -90,6 +90,8 @@
       "max_uses": 100,
       "spread": 0.0,
       "spell_count": 1,
+      "is_triggered": true,
+      "trigger_count": 1,
       "is_unlimited": false,
       "price": 140,
       "spawn_levels": [
@@ -118,6 +120,8 @@
       "max_uses": 100,
       "spread": 0.0,
       "spell_count": 1,
+      "is_triggered": true,
+      "trigger_count": 2,
       "is_unlimited": false,
       "price": 250,
       "spawn_levels": [
@@ -12240,7 +12244,7 @@
       "name": "$action_add_trigger",
       "description": "$actiondesc_add_trigger",
       "texture": "trigger",
-      "type": "OTHER",
+      "type": "TRIGGER_HIT",
       "mana_cost": 10,
       "cast_delay": 0,
       "recharge_time": 0,
@@ -12269,7 +12273,7 @@
       "name": "$action_add_timer",
       "description": "$actiondesc_add_timer",
       "texture": "timer",
-      "type": "OTHER",
+      "type": "TRIGGER_TIMER",
       "mana_cost": 20,
       "cast_delay": 0,
       "recharge_time": 0,
@@ -13252,6 +13256,94 @@
       ],
       "never_unlimited": false,
       "spawn_requires_flag": "card_unlocked_rainbow_trail"
+    },
+    {
+      "id": "DIVIDE_BY_2",
+      "name": "$action_divide_by_2",
+      "description": "$actiondesc_divide_by_2",
+      "texture": "divide_by_2",
+      "type": "DIVIDE_BY",
+      "mana_cost": 10,
+      "cast_delay": 0,
+      "recharge_time": 0,
+      "max_uses": 75,
+      "spread": 0.0,
+      "spell_count": 2,
+      "is_unlimited": false,
+      "price": 130,
+      "spawn_levels": [
+        "0", "1", "2", "3", "4", "5", "6"
+      ],
+      "spawn_probabilities": [
+        0.6, 0.6, 0.6, 0.8, 0.8, 0.8, 0.8
+      ],
+      "never_unlimited": false
+    },
+    {
+      "id": "DIVIDE_BY_3",
+      "name": "$action_divide_by_3",
+      "description": "$actiondesc_divide_by_3",
+      "texture": "divide_by_3",
+      "type": "DIVIDE_BY",
+      "mana_cost": 30,
+      "cast_delay": 0,
+      "recharge_time": 0,
+      "max_uses": 55,
+      "spread": 0.0,
+      "spell_count": 3,
+      "is_unlimited": false,
+      "price": 160,
+      "spawn_levels": [
+        "2", "3", "4", "5", "6"
+      ],
+      "spawn_probabilities": [
+        0.4, 0.5, 0.6, 0.8, 0.8
+      ],
+      "never_unlimited": false
+    },
+    {
+      "id": "DIVIDE_BY_4",
+      "name": "$action_divide_by_4",
+      "description": "$actiondesc_divide_by_4",
+      "texture": "divide_by_4",
+      "type": "DIVIDE_BY",
+      "mana_cost": 60,
+      "cast_delay": 0,
+      "recharge_time": 0,
+      "max_uses": 45,
+      "spread": 0.0,
+      "spell_count": 4,
+      "is_unlimited": false,
+      "price": 200,
+      "spawn_levels": [
+        "3", "4", "5", "6"
+      ],
+      "spawn_probabilities": [
+        0.3, 0.4, 0.6, 0.8
+      ],
+      "never_unlimited": false
+    },
+    {
+      "id": "DIVIDE_BY_10",
+      "name": "$action_divide_by_10",
+      "description": "$actiondesc_divide_by_10",
+      "texture": "divide_by_10",
+      "type": "DIVIDE_BY",
+      "mana_cost": 120,
+      "cast_delay": 0,
+      "recharge_time": 0,
+      "max_uses": 25,
+      "spread": 0.0,
+      "spell_count": 10,
+      "is_unlimited": false,
+      "price": 260,
+      "spawn_levels": [
+        "4", "5", "6"
+      ],
+      "spawn_probabilities": [
+        0.2, 0.4, 0.8
+      ],
+      "never_unlimited": false
     },
     {
       "id": "CESSATION",

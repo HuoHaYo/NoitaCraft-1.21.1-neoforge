@@ -71,6 +71,9 @@
   "spelltype.noitacraft.other": "其他",
   "spelltype.noitacraft.utility": "实用",
   "spelltype.noitacraft.passive": "被动",
+  "spelltype.noitacraft.trigger_hit": "追加触发",
+  "spelltype.noitacraft.trigger_timer": "定时触发",
+  "spelltype.noitacraft.trigger_death": "死亡触发",
 
   "item.noitacraft.starter_gift_pack": "新手礼包",
   "message.noitacraft.starter_gift.opened": "你打开了新手礼包！",
@@ -85,6 +88,22 @@
   "actiondesc_material_iron": "放置铁块",
   "action_material_tnt": "TNT材料法术",
   "actiondesc_material_tnt": "放置TNT方块",
+
+  "action_divide_by_2": "一分为二",
+  "actiondesc_divide_by_2": "将下一个投射物法术复制2次",
+  "action_divide_by_3": "一分为三",
+  "actiondesc_divide_by_3": "将下一个投射物法术复制3次",
+  "action_divide_by_4": "一分为四",
+  "actiondesc_divide_by_4": "将下一个投射物法术复制4次",
+  "action_divide_by_10": "一分为十",
+  "actiondesc_divide_by_10": "将下一个投射物法术复制10次",
+
+  "spelltype.noitacraft.divide_by": "一分为多",
+
+  "block.noitacraft.giant_egg": "巨蛋",
+  "block.noitacraft.noita_portal": "Noita传送门",
+  "item.noitacraft.giant_egg": "巨蛋",
+  "message.noitacraft.giant_egg.portal_opened": "传送门已开启！",
 
   "tooltip.noitacraft.material_spell.block": "方块：%s",
   "tooltip.noitacraft.material_spell.blank": "空白（未设置方块）",

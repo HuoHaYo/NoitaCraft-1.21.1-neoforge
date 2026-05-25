@@ -1,10 +1,21 @@
 package com.noitacraft.noiracraftmod.entity;
 
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
-import com.noitacraft.noiracraftmod.spell.material.BlockStrength;
+import com.noitacraft.noiracraftmod.spell.CastContext;
 import com.noitacraft.noiracraftmod.spell.SpellData;
+import com.noitacraft.noiracraftmod.spell.SpellModifierData;
 import com.noitacraft.noiracraftmod.spell.SpellType;
+import com.noitacraft.noiracraftmod.spell.material.BlockStrength;
+import com.noitacraft.noiracraftmod.spell.material.MaterialSpellItem;
+import com.noitacraft.noiracraftmod.spell.multicast.MulticastShapeCalculator;
+import com.noitacraft.noiracraftmod.spell.multicast.ShapeType;
+import com.noitacraft.noiracraftmod.spell.other.TriggerType;
+import com.noitacraft.noiracraftmod.wand.ModDataComponents;
+import com.noitacraft.noiracraftmod.wand.WandSpellInventory;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
@@ -14,8 +25,10 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -45,6 +58,15 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
     private float projectileSpeed = 1.5f;
     private List<SpellData> spellChain;
     private int chainIndex = 0;
+
+    // Trigger payload system
+    private Map<TriggerType, List<CastContext.LoadedSpell>> payloads;
+    private int timerDelay = -1;     // -1 = no timer, 0 = fire this tick, >0 = countdown
+    private boolean hasHit = false;  // ensures HIT trigger fires only on first impact
+
+    // Material spell tracking — used to consume uses on successful block placement
+    private java.util.UUID casterUUID;
+    private InteractionHand castHand = InteractionHand.MAIN_HAND;
 
     public SpellProjectileEntity(EntityType<? extends SpellProjectileEntity> type, Level level) {
         super(type, level);
@@ -152,6 +174,23 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         this.spellChain = chain;
     }
 
+    /**
+     * Attach trigger payloads to this projectile.
+     * Called by SpellCasterEngine when the projectile is created.
+     */
+    public void setPayloads(Map<TriggerType, List<CastContext.LoadedSpell>> payloads) {
+        this.payloads = payloads;
+
+        // Set timer delay from TIMER trigger layers (60 ticks = 3 seconds default)
+        if (payloads.containsKey(TriggerType.TIMER)) {
+            this.timerDelay = 60;
+        }
+    }
+
+    public boolean hasPayload() {
+        return payloads != null && !payloads.isEmpty();
+    }
+
     public String getSpellId() {
         return this.entityData.get(DATA_SPELL_ID);
     }
@@ -168,6 +207,11 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         this.entityData.set(DATA_TINT_COLOR, color);
     }
 
+    public void setCaster(Player player, InteractionHand hand) {
+        this.casterUUID = player.getUUID();
+        this.castHand = hand;
+    }
+
     public int getTintColor() {
         return this.entityData.get(DATA_TINT_COLOR);
     }
@@ -175,10 +219,22 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
     @Override
     public void tick() {
         super.tick();
-        
+
         ticksAlive++;
         int maxLifetime = this.entityData.get(DATA_LIFETIME);
+
+        // Timer trigger countdown
+        if (timerDelay > 0) {
+            timerDelay--;
+            if (timerDelay == 0 && hasPayload() && payloads.containsKey(TriggerType.TIMER)) {
+                Vec3 pos = this.position();
+                Vec3 dir = this.getDeltaMovement().normalize();
+                firePayloadAt(pos, dir, payloads.get(TriggerType.TIMER));
+            }
+        }
+
         if (ticksAlive > maxLifetime) {
+            fireDeathPayloads();
             this.discard();
             return;
         }
@@ -250,10 +306,21 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         }
 
         float explosionRadius = this.entityData.get(DATA_EXPLOSION_RADIUS);
+
+        // Fire HIT payloads only on first impact
+        if (!hasHit && hasPayload() && payloads.containsKey(TriggerType.HIT)) {
+            hasHit = true;
+            Vec3 hitPos = result.getLocation();
+            Vec3 dir = this.getDeltaMovement().normalize();
+            firePayloadAt(hitPos, dir, payloads.get(TriggerType.HIT));
+        }
+
         if (explosionRadius > 0) {
             this.level().explode(this, this.getX(), this.getY(), this.getZ(), explosionRadius, Level.ExplosionInteraction.MOB);
         }
 
+        // Fire DEATH payloads before projectile is discarded
+        fireDeathPayloads();
         this.discard();
     }
 
@@ -266,8 +333,17 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
             if (!this.level().isClientSide) {
                 placeMaterialBlock(materialBlockId, result);
             }
+            fireDeathPayloads();
             this.discard();
             return;
+        }
+
+        // Fire HIT payloads only on first impact
+        if (!hasHit && hasPayload() && payloads.containsKey(TriggerType.HIT)) {
+            hasHit = true;
+            Vec3 hitPos = result.getLocation();
+            Vec3 dir = this.getDeltaMovement().normalize();
+            firePayloadAt(hitPos, dir, payloads.get(TriggerType.HIT));
         }
 
         float explosionRadius = this.entityData.get(DATA_EXPLOSION_RADIUS);
@@ -275,7 +351,97 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
             this.level().explode(this, this.getX(), this.getY(), this.getZ(), explosionRadius, Level.ExplosionInteraction.MOB);
         }
 
+        // Fire DEATH payloads before projectile is discarded
+        fireDeathPayloads();
         this.discard();
+    }
+
+    /**
+     * Fire DEATH trigger payloads if present. Safe to call regardless of
+     * whether this projectile has payloads — it silently no-ops when empty.
+     */
+    private void fireDeathPayloads() {
+        if (hasPayload() && payloads.containsKey(TriggerType.DEATH)) {
+            Vec3 pos = this.position();
+            Vec3 dir = this.getDeltaMovement().normalize();
+            firePayloadAt(pos, dir, payloads.get(TriggerType.DEATH));
+        }
+    }
+
+    /**
+     * Fire payload spells at the given position, using parentDir as the
+     * local forward axis for the payload's coordinate system.
+     *
+     * This implements the user's requirement: "触发的法术块应用本法术的坐标系"
+     * — payloads orient themselves relative to the parent projectile's direction,
+     * not the original player look angle.
+     */
+    private void firePayloadAt(Vec3 hitPos, Vec3 parentDir,
+                               List<CastContext.LoadedSpell> payloadSpells) {
+        if (payloadSpells == null || payloadSpells.isEmpty()) return;
+        if (!(this.level() instanceof ServerLevel serverLevel)) return;
+
+        Entity owner = this.getOwner();
+        if (!(owner instanceof LivingEntity shooter)) return;
+
+        int count = payloadSpells.size();
+
+        // Use parent direction as the payload's forward axis
+        // Multicast shapes orient relative to this forward direction
+        List<Vec3> directions = MulticastShapeCalculator.calculateShapeDirections(
+            ShapeType.NONE, count, parentDir, 0
+        );
+
+        for (int i = 0; i < count; i++) {
+            CastContext.LoadedSpell payload = payloadSpells.get(i);
+            Vec3 dir = directions.get(i % directions.size());
+
+            SpellProjectileEntity proj = new SpellProjectileEntity(
+                serverLevel, hitPos, dir, payload.spellData, shooter);
+
+            // Apply modifiers packaged with this payload
+            for (SpellModifierData mod : payload.modifiers) {
+                applyPayloadModifier(proj, mod);
+            }
+
+            // Transfer nested sub-payloads
+            if (payload.hasPayload()) {
+                proj.setPayloads(payload.payloads);
+            }
+
+            serverLevel.addFreshEntity(proj);
+        }
+    }
+
+    /**
+     * Constructor for payload-fired projectiles at a specific position.
+     */
+    public SpellProjectileEntity(Level level, Vec3 pos, Vec3 direction,
+                                  SpellData spellData, LivingEntity shooter) {
+        super(ModEntities.SPELL_PROJECTILE.get(), level);
+        this.setOwner(shooter);
+        this.setPos(pos.x, pos.y, pos.z);
+        this.setSpellData(spellData);
+
+        float speed = 1.5f;
+        this.projectileSpeed = speed;
+
+        Vec3 normalizedDir = direction.normalize();
+        this.shoot(normalizedDir.x, normalizedDir.y, normalizedDir.z, speed, 0.0f);
+    }
+
+    /**
+     * Apply a modifier to a payload-fired projectile.
+     */
+    private void applyPayloadModifier(SpellProjectileEntity projectile, SpellModifierData mod) {
+        if (mod.isLight()) projectile.setLight(true);
+        if (mod.isHoming()) projectile.setHoming(true, mod.getHomingStrength());
+        if (mod.isCritical() && random.nextFloat() < mod.getCriticalChance()) {
+            projectile.setExplosionRadius(1.0f);
+        }
+        if (mod.getExplosionRadius() > 0) {
+            projectile.setExplosionRadius(mod.getExplosionRadius());
+        }
     }
 
     private void placeMaterialBlock(String blockId, BlockHitResult result) {
@@ -285,6 +451,7 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
 
         BlockPos targetPos = result.getBlockPos().relative(result.getDirection());
         BlockState existing = this.level().getBlockState(targetPos);
+        boolean placed = false;
 
         if (BlockStrength.canReplaceExisting(spellState, existing)) {
             if (!existing.isAir()) {
@@ -292,6 +459,7 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
                 this.level().destroyBlock(targetPos, dropItems);
             }
             this.level().setBlock(targetPos, spellState, 3);
+            placed = true;
         } else {
             BlockPos[] neighbors = {
                 targetPos.above(), targetPos.below(),
@@ -301,6 +469,36 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
             for (BlockPos neighbor : neighbors) {
                 if (this.level().getBlockState(neighbor).isAir()) {
                     this.level().setBlock(neighbor, spellState, 3);
+                    placed = true;
+                    break;
+                }
+            }
+        }
+
+        if (placed) {
+            consumeMaterialUse(blockId);
+        }
+    }
+
+    /** Find the source material spell in the caster's wand and consume one use. */
+    @SuppressWarnings("unchecked")
+    private void consumeMaterialUse(String blockId) {
+        if (casterUUID == null || this.level().isClientSide) return;
+        ServerLevel serverLevel = (ServerLevel) this.level();
+        Player player = serverLevel.getPlayerByUUID(casterUUID);
+        if (player == null) return;
+
+        ItemStack wandStack = player.getItemInHand(castHand);
+        var type = (net.minecraft.core.component.DataComponentType<WandSpellInventory>)
+            ModDataComponents.WAND_SPELLS.get();
+        WandSpellInventory inventory = wandStack.get(type);
+        if (inventory == null) return;
+
+        for (int i = 0; i < inventory.size(); i++) {
+            ItemStack spellStack = inventory.getStack(i);
+            if (spellStack.getItem() instanceof MaterialSpellItem matItem) {
+                if (matItem.getMaterialData(spellStack).blockId().equals(blockId)) {
+                    matItem.consumePlacementUse(spellStack);
                     return;
                 }
             }
@@ -341,6 +539,10 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         tag.putFloat("Speed", this.projectileSpeed);
         tag.putString("MaterialBlockId", this.entityData.get(DATA_MATERIAL_BLOCK_ID));
         tag.putInt("TintColor", this.entityData.get(DATA_TINT_COLOR));
+        if (casterUUID != null) {
+            tag.putUUID("CasterUUID", casterUUID);
+        }
+        tag.putString("CastHand", castHand.name());
     }
 
     @Override
@@ -356,5 +558,11 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         this.projectileSpeed = tag.getFloat("Speed");
         this.entityData.set(DATA_MATERIAL_BLOCK_ID, tag.getString("MaterialBlockId"));
         this.entityData.set(DATA_TINT_COLOR, tag.getInt("TintColor"));
+        if (tag.hasUUID("CasterUUID")) {
+            this.casterUUID = tag.getUUID("CasterUUID");
+        }
+        if (tag.contains("CastHand")) {
+            this.castHand = InteractionHand.valueOf(tag.getString("CastHand"));
+        }
     }
 }

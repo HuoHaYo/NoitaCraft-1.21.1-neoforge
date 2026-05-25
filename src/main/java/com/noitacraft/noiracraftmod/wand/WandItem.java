@@ -122,7 +122,7 @@ public class WandItem extends Item {
 
     @Override
     public boolean isFoil(ItemStack stack) {
-        return true;
+        return false;
     }
 
     @SuppressWarnings("unchecked")

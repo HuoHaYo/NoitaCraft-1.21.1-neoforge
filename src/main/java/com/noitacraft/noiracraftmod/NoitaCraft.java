@@ -21,6 +21,7 @@ import com.noitacraft.noiracraftmod.wand.ModWands;
 import com.noitacraft.noiracraftmod.wand.WandItem;
 import com.noitacraft.noiracraftmod.worldgen.ChestTypeManager;
 import com.noitacraft.noiracraftmod.worldgen.LootTableModifier;
+import com.noitacraft.noiracraftmod.worldgen.ModDimensionBlocks;
 import com.noitacraft.noiracraftmod.worldgen.SpawnChestGenerator;
 
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -81,6 +82,7 @@ public class NoitaCraft {
             })
             .displayItems((parameters, output) -> {
                 output.accept(EXAMPLE_ITEM.get());
+                output.accept(ModDimensionBlocks.GIANT_EGG_ITEM.get());
             }).build());
 
     // ============ Fluid Tab ============
@@ -175,6 +177,20 @@ public class NoitaCraft {
                 for (DeferredItem<SpellItem> spell : ModSpells.getSpellsByType(SpellType.OTHER)) {
                     output.accept(spell.get());
                 }
+                // Trigger applicator spells are grouped under "Other"
+                for (DeferredItem<SpellItem> spell : ModSpells.getSpellsByType(SpellType.TRIGGER_HIT)) {
+                    output.accept(spell.get());
+                }
+                for (DeferredItem<SpellItem> spell : ModSpells.getSpellsByType(SpellType.TRIGGER_TIMER)) {
+                    output.accept(spell.get());
+                }
+                for (DeferredItem<SpellItem> spell : ModSpells.getSpellsByType(SpellType.TRIGGER_DEATH)) {
+                    output.accept(spell.get());
+                }
+                // Divide-by spells
+                for (DeferredItem<SpellItem> spell : ModSpells.getSpellsByType(SpellType.DIVIDE_BY)) {
+                    output.accept(spell.get());
+                }
             }).build());
 
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> SPELL_UTILITY_TAB = CREATIVE_MODE_TABS.register("spell_utility_tab", () -> CreativeModeTab.builder()
@@ -215,6 +231,7 @@ public class NoitaCraft {
         ModFluidItems.FLUID_ITEMS.register(modEventBus);
         ModBlockEntities.register(modEventBus);
         ModRecipes.register(modEventBus);
+        ModDimensionBlocks.register(modEventBus);
 
         NeoForge.EVENT_BUS.register(LootTableModifier.class);
         NeoForge.EVENT_BUS.register(SpawnChestGenerator.class);

@@ -165,8 +165,7 @@ public class MaterialSpellItem extends SpellItem {
 
     @Override
     public boolean isFoil(ItemStack stack) {
-        MaterialSpellData matData = getMaterialData(stack);
-        return !matData.isBlank();
+        return false;
     }
 
     @Override

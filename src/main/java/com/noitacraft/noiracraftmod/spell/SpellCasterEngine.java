@@ -2,13 +2,16 @@ package com.noitacraft.noiracraftmod.spell;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 import com.noitacraft.noiracraftmod.entity.SpellProjectileEntity;
 import com.noitacraft.noiracraftmod.spell.material.MaterialSpellData;
 import com.noitacraft.noiracraftmod.spell.material.MaterialSpellItem;
 import com.noitacraft.noiracraftmod.spell.multicast.MulticastShapeCalculator;
+import com.noitacraft.noiracraftmod.spell.other.TriggerType;
 import com.noitacraft.noiracraftmod.wand.WandData;
 import com.noitacraft.noiracraftmod.wand.WandSpellInventory;
 
@@ -77,8 +80,10 @@ public class SpellCasterEngine {
         // Apply passive effects to context
         applyPassiveEffects(ctx, passiveEffects);
 
-        // Main casting loop - one iteration per cast count
-        while (ctx.getRemainingCasts() > 0 && !ctx.isForceBreak()) {
+        // Main casting loop — exhausts the entire spell queue like Noita.
+        // remainingCasts (from spellsPerCast) controls the initial chain count;
+        // the loop continues past it to process all queued spells.
+        while ((ctx.getRemainingCasts() > 0 || ctx.hasMoreSpells()) && !ctx.isForceBreak()) {
             ctx.resetReadCount();
             ctx.clearRecalledSpells();
             ctx.clearModifiersForNewChain();
@@ -86,7 +91,9 @@ public class SpellCasterEngine {
             // Process spell block for this cast
             processSpellBlock(level, player, ctx);
 
-            ctx.decrementRemainingCasts();
+            if (ctx.getRemainingCasts() > 0) {
+                ctx.decrementRemainingCasts();
+            }
         }
 
         // Check results
@@ -179,9 +186,11 @@ public class SpellCasterEngine {
             case PROJECTILE, STATIC_PROJECTILE -> processProjectileSpell(ctx, stack, data, item);
             case MULTICAST -> processMulticastSpell(ctx, stack, data);
             case MODIFIER -> processModifierSpell(ctx, stack, data);
+            case TRIGGER_HIT -> processTriggerSpell(ctx, stack, data, TriggerType.HIT);
+            case TRIGGER_TIMER -> processTriggerSpell(ctx, stack, data, TriggerType.TIMER);
+            case TRIGGER_DEATH -> processTriggerSpell(ctx, stack, data, TriggerType.DEATH);
+            case DIVIDE_BY -> processDivideBySpell(ctx, stack, data);
             case PASSIVE -> {
-                // Passive spells don't consume read count in main loop
-                // They were already processed at the start
                 ctx.decrementReadCount();
             }
             case MATERIAL -> processMaterialSpell(ctx, stack, data, item);
@@ -190,74 +199,145 @@ public class SpellCasterEngine {
     }
 
     /**
-     * Process a projectile spell
-     * Projectile spells consume read count and are loaded for firing
+     * Process a projectile spell.
+     * If there are pending triggers, they are transferred to this projectile
+     * and payload spells are read recursively.
      */
     private static void processProjectileSpell(CastContext ctx, ItemStack stack,
                                                SpellData data, SpellItem item) {
         ctx.decrementReadCount();
 
-        // Add mana cost
         ctx.addManaCost(data.manaCost());
-
-        // Add delays and spread
         ctx.addCastDelay(data.castDelay());
         ctx.updateRechargeTime(data.rechargeTime());
         ctx.addSpread(data.spread());
 
-        // Check if this is a triggered projectile
-        // spellCount > 1 means it's a trigger spell with spellCount-1 triggered spells
-        // Or use isTriggered field with triggerCount
-        int triggerCount = 0;
+        // Determine built-in trigger count (from isTriggered/triggerCount fields)
+        int builtinTrigger = 0;
         if (data.isTriggered() && data.triggerCount() > 0) {
-            triggerCount = data.triggerCount();
+            builtinTrigger = data.triggerCount();
         } else if (data.spellCount() > 1) {
-            triggerCount = data.spellCount() - 1;
+            builtinTrigger = data.spellCount() - 1;
         }
 
-        // Load the projectile (trigger count stored for later firing)
-        ctx.loadProjectile(stack, data, triggerCount);
+        // Collect pending trigger layers from accumulator
+        int addLayers   = ctx.getPendingHitTrigger();
+        int timerLayers = ctx.getPendingTimerTrigger();
+        int deathLayers = ctx.getPendingDeathTrigger();
+        ctx.resetPendingTriggers();
 
-        // Consume use
+        // Built-in trigger (PROJECTILE with isTriggered=true) is always ADD type
+        if (builtinTrigger > 0) {
+            addLayers += builtinTrigger;
+        }
+
+        int totalLayers = addLayers + timerLayers + deathLayers;
+
+        // === Consume divide factor before loading the projectile ===
+        int divideCopies = ctx.consumeDivideFactor();
+
+        // === Load the projectile ===
+        Map<TriggerType, List<CastContext.LoadedSpell>> payloads = null;
+
+        if (totalLayers > 0) {
+            // Snapshot main-chain modifiers before reading payloads
+            ctx.snapshotModifiers();
+
+            payloads = new EnumMap<>(TriggerType.class);
+
+            // Each trigger type independently reads its payload spells
+            if (addLayers > 0) {
+                payloads.put(TriggerType.HIT, readPayloadSpells(ctx, addLayers));
+            }
+            if (timerLayers > 0) {
+                payloads.put(TriggerType.TIMER, readPayloadSpells(ctx, timerLayers));
+            }
+            if (deathLayers > 0) {
+                payloads.put(TriggerType.DEATH, readPayloadSpells(ctx, deathLayers));
+            }
+
+            // Restore main-chain modifier stack
+            ctx.restoreModifiers();
+        }
+
+        // Load the projectile with its payloads, multiplied by divide factor
+        for (int i = 0; i < divideCopies; i++) {
+            if (i == divideCopies - 1) {
+                // Last copy: consumes modifiers
+                ctx.loadProjectileWithPayload(stack, data, payloads);
+            } else {
+                // Intermediate copies: share the same modifier stack
+                ctx.loadProjectileWithPayloadNoConsume(stack, data, payloads);
+            }
+        }
+        ctx.markAsCasted(stack);
         item.setSpellData(stack, data.consumeUse());
-
-        // Process triggered spells AFTER loading the trigger projectile
-        // These spells will be fired when the trigger projectile hits something
-        if (triggerCount > 0) {
-            // Mark this as a triggered spell block
-            processTriggeredBlock(ctx, triggerCount);
-        }
     }
 
     /**
-     * Process a triggered spell block (for spells like Trigger Spark Bolt)
-     * Triggered blocks are independent - they don't add to cast delay or spread
+     * Process a trigger applicator spell (ADD_TRIGGER, ADD_TIMER, ADD_DEATH).
+     * These don't fire projectiles themselves — they increment a pending accumulator
+     * that the next projectile spell will inherit.
      */
-    private static void processTriggeredBlock(CastContext ctx, int triggerCount) {
-        ctx.saveTriggerState();
+    private static void processTriggerSpell(CastContext ctx, ItemStack stack,
+                                            SpellData data, TriggerType triggerType) {
+        ctx.addManaCost(data.manaCost());
+        ctx.addCastDelay(data.castDelay());
+        ctx.updateRechargeTime(data.rechargeTime());
+        ctx.addSpread(data.spread());
 
-        int innerReadCount = triggerCount;
+        ctx.incrementPendingTrigger(triggerType);
 
-        while (innerReadCount > 0 && !ctx.isForceBreak()) {
+        ctx.markAsCasted(stack);
+        // NOTE: trigger spells do NOT decrement readCount — they "stick" to the next projectile
+    }
+
+    /**
+     * Process a divide-by spell ("一分为多").
+     * Multiplies the cast count of the next projectile spell.
+     * Stacks multiplicatively: two Divide By 10 = 100 copies.
+     * Does NOT consume readCount — it "sticks" to the next projectile like a trigger.
+     */
+    private static void processDivideBySpell(CastContext ctx, ItemStack stack, SpellData data) {
+        ctx.addManaCost(data.manaCost());
+        ctx.addCastDelay(data.castDelay());
+        ctx.updateRechargeTime(data.rechargeTime());
+        ctx.addSpread(data.spread());
+
+        // Multiply the divide factor (spellCount is the "N" in "Divide By N")
+        ctx.multiplyDivideFactor(data.spellCount());
+
+        ctx.markAsCasted(stack);
+        // NOTE: divide-by does NOT decrement readCount — it attaches to the next projectile
+    }
+
+    /**
+     * Recursive mini-engine for reading payload spells.
+     * Reads layerCount projectile spells (or spell blocks) from the queue.
+     * Modifiers, multicast, and nested triggers encountered here are "packaged"
+     * into the payload and do not leak to the main chain.
+     *
+     * @param layerCount number of projectile spells to read as payload
+     * @return list of loaded payload spells
+     */
+    private static List<CastContext.LoadedSpell> readPayloadSpells(CastContext ctx, int layerCount) {
+        List<CastContext.LoadedSpell> payload = new ArrayList<>();
+        int remaining = layerCount;
+
+        while (remaining > 0 && !ctx.isForceBreak()) {
             ItemStack spellStack = ctx.getNextSpell();
-
-            if (spellStack == null || spellStack.isEmpty()) {
-                break;
-            }
+            if (spellStack == null || spellStack.isEmpty()) break;
 
             if (!(spellStack.getItem() instanceof SpellItem spellItem)) {
-                innerReadCount--;
+                remaining--;
                 continue;
             }
 
             SpellData spellData = spellItem.getSpellData(spellStack);
-
             if (!spellData.hasUses()) {
-                innerReadCount--;
+                remaining--;
                 continue;
             }
-
-            // Check mana
             if (!ctx.canAfford(spellData.manaCost())) {
                 ctx.setForceBreak();
                 break;
@@ -265,65 +345,128 @@ public class SpellCasterEngine {
 
             switch (spellData.type()) {
                 case PROJECTILE, STATIC_PROJECTILE -> {
-                    innerReadCount--;
-
+                    remaining--;
                     ctx.addManaCost(spellData.manaCost());
-                    // Triggered spells don't add to cast delay or spread
                     ctx.updateRechargeTime(spellData.rechargeTime());
+                    // Payload projectiles don't accumulate cast delay or spread
 
-                    ctx.loadProjectile(spellStack, spellData, 0);
+                    // Nested trigger handling for payload projectiles
+                    int subAdd   = ctx.getPendingHitTrigger();
+                    int subTimer = ctx.getPendingTimerTrigger();
+                    int subDeath = ctx.getPendingDeathTrigger();
+                    ctx.resetPendingTriggers();
+
+                    // Built-in trigger
+                    int builtin = 0;
+                    if (spellData.isTriggered() && spellData.triggerCount() > 0) {
+                        builtin = spellData.triggerCount();
+                    } else if (spellData.spellCount() > 1) {
+                        builtin = spellData.spellCount() - 1;
+                    }
+                    subAdd += builtin;
+
+                    Map<TriggerType, List<CastContext.LoadedSpell>> subPayloads = null;
+                    if (subAdd + subTimer + subDeath > 0) {
+                        subPayloads = new EnumMap<>(TriggerType.class);
+                        if (subAdd > 0) subPayloads.put(TriggerType.HIT, readPayloadSpells(ctx, subAdd));
+                        if (subTimer > 0) subPayloads.put(TriggerType.TIMER, readPayloadSpells(ctx, subTimer));
+                        if (subDeath > 0) subPayloads.put(TriggerType.DEATH, readPayloadSpells(ctx, subDeath));
+                    }
+
+                    // Apply divide factor: load N copies of this payload projectile
+                    int subDivideCopies = ctx.consumeDivideFactor();
+                    for (int d = 0; d < subDivideCopies; d++) {
+                        CastContext.LoadedSpell loaded = new CastContext.LoadedSpell(
+                            spellStack, spellData, ctx.getActiveModifiers(), 0, subPayloads);
+                        payload.add(loaded);
+                    }
+
                     ctx.markAsCasted(spellStack);
                     spellItem.setSpellData(spellStack, spellData.consumeUse());
                 }
+
                 case MULTICAST -> {
-                    innerReadCount += spellData.spellCount() - 1;
+                    remaining += spellData.spellCount() - 1;
                     ctx.addManaCost(spellData.manaCost());
+                    ctx.markAsCasted(spellStack);
                 }
+
                 case MODIFIER -> {
                     ctx.addManaCost(spellData.manaCost());
                     ctx.addModifier(createModifierData(spellData));
                     ctx.markAsCasted(spellStack);
+                    // Modifiers inside payload don't consume remaining
                 }
-                default -> {
-                    innerReadCount--;
+
+                case TRIGGER_HIT, TRIGGER_TIMER, TRIGGER_DEATH -> {
+                    TriggerType tt = switch (spellData.type()) {
+                        case TRIGGER_HIT -> TriggerType.HIT;
+                        case TRIGGER_TIMER -> TriggerType.TIMER;
+                        default -> TriggerType.DEATH;
+                    };
+                    ctx.incrementPendingTrigger(tt);
                     ctx.addManaCost(spellData.manaCost());
+                    ctx.markAsCasted(spellStack);
+                    // Trigger spells in payload don't consume remaining
+                }
+
+                case DIVIDE_BY -> {
+                    ctx.addManaCost(spellData.manaCost());
+                    ctx.multiplyDivideFactor(spellData.spellCount());
+                    ctx.markAsCasted(spellStack);
+                    // Doesn't consume remaining — attaches to next projectile in payload
+                }
+
+                default -> {
+                    remaining--;
+                    ctx.addManaCost(spellData.manaCost());
+                    ctx.markAsCasted(spellStack);
                 }
             }
         }
 
-        ctx.restoreTriggerState();
+        return payload;
     }
 
     /**
-     * Process a multicast spell
-     * Multicast adds to read count, extending the chain
+     * Process a multicast spell.
+     *
+     * Two distinct semantics depending on position in the wand:
+     *
+     * FIRST (start of cast, no spells loaded yet):
+     *   "This right-click fires N spell chains" → remainingCasts = N
+     *
+     * MIDDLE (encountered during readCount consumption):
+     *   "Load N projectile spells in the current chain" → readCount += N-1
      */
     private static void processMulticastSpell(CastContext ctx, ItemStack stack, SpellData data) {
         int count = data.spellCount();
 
-        // Check for exhaustive multicast (BURST_X)
-        if (data.isExhaustive()) {
-            // Read all remaining spells
-            int remaining = ctx.getRemainingCasts(); // Approximate
-            ctx.addReadCount(remaining + 100); // Large number to read all
-        } else {
-            // Add read count
-            ctx.addReadCount(count - 1);
+        // Determine if this multicast is at the start of a cast
+        boolean isFirstInCast = ctx.getRemainingCasts() == ctx.getWandSpellsPerCast()
+                             && ctx.getLoadedSpells().isEmpty();
 
-            // Extend modifier applications
-            ctx.extendModifiers(count - 1);
-        }
-
-        // Add mana cost
         ctx.addManaCost(data.manaCost());
-
-        // Add delays and spread
         ctx.addCastDelay(data.castDelay());
         ctx.updateRechargeTime(data.rechargeTime());
         ctx.addSpread(data.spread());
-
-        // Set shape
         ctx.setShape(data.shapeType(), data.spread());
+
+        if (data.isExhaustive()) {
+            // BURST_X: read all remaining spells in this chain
+            int remaining = ctx.estimateRemainingSpells();
+            ctx.addReadCount(remaining);
+        } else if (isFirstInCast) {
+            // First multicast = set the number of spell chains for this right-click
+            int currentRemaining = ctx.getRemainingCasts();
+            if (count > currentRemaining) {
+                ctx.addRemainingCasts(count - currentRemaining);
+            }
+        } else {
+            // Middle multicast = load N projectiles in current chain
+            ctx.addReadCount(count - 1);
+            ctx.extendModifiers(count - 1);
+        }
 
         ctx.markAsCasted(stack);
     }
@@ -362,12 +505,18 @@ public class SpellCasterEngine {
         ctx.updateRechargeTime(data.rechargeTime());
         ctx.addSpread(data.spread());
 
-        ctx.loadProjectile(stack, data, 0);
+        int divideCopies = ctx.consumeDivideFactor();
+        for (int i = 0; i < divideCopies; i++) {
+            if (i == divideCopies - 1) {
+                ctx.loadProjectile(stack, data, 0);
+            } else {
+                ctx.loadProjectileNoConsume(stack, data, 0);
+            }
+        }
         ctx.markAsCasted(stack);
 
-        if (item instanceof MaterialSpellItem matItem) {
-            matItem.consumePlacementUse(stack);
-        }
+        // Uses are NOT consumed at cast time — the projectile consumes them
+        // on successful block placement (SpellProjectileEntity.placeMaterialBlock).
     }
 
     /**
@@ -409,7 +558,7 @@ public class SpellCasterEngine {
     }
 
     /**
-     * Fire a single projectile
+     * Fire a single projectile, transferring payload data to the entity.
      */
     private static void fireProjectile(ServerLevel level, Player player,
                                        CastContext.LoadedSpell loaded,
@@ -432,6 +581,12 @@ public class SpellCasterEngine {
             MaterialSpellData matData = matItem.getMaterialData(loaded.sourceStack);
             projectile.setMaterialBlockId(matData.blockId());
             projectile.setTintColor(matData.tintColor());
+            projectile.setCaster(player, hand);
+        }
+
+        // Transfer trigger payloads to projectile
+        if (loaded.hasPayload()) {
+            projectile.setPayloads(loaded.payloads);
         }
 
         // Apply modifiers

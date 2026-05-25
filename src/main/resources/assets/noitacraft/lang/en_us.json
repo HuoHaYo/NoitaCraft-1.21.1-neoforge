@@ -36,6 +36,17 @@
   "action_material_tnt": "TNT Material Spell",
   "actiondesc_material_tnt": "Places a TNT block",
 
+  "action_divide_by_2": "Divide By 2",
+  "actiondesc_divide_by_2": "Copies the next projectile spell 2 times",
+  "action_divide_by_3": "Divide By 3",
+  "actiondesc_divide_by_3": "Copies the next projectile spell 3 times",
+  "action_divide_by_4": "Divide By 4",
+  "actiondesc_divide_by_4": "Copies the next projectile spell 4 times",
+  "action_divide_by_10": "Divide By 10",
+  "actiondesc_divide_by_10": "Copies the next projectile spell 10 times",
+
+  "spelltype.noitacraft.divide_by": "Divide By",
+
   "tooltip.noitacraft.material_spell.block": "Block: %s",
   "tooltip.noitacraft.material_spell.blank": "Blank (No Block Set)",
   "tooltip.noitacraft.material_spell.uses": "Remaining Uses: %s/%s",

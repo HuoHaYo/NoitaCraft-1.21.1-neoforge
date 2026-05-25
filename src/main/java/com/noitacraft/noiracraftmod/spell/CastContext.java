@@ -1,11 +1,14 @@
 package com.noitacraft.noiracraftmod.spell;
 
 import com.noitacraft.noiracraftmod.spell.multicast.ShapeType;
+import com.noitacraft.noiracraftmod.spell.other.TriggerType;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 import java.util.Stack;
 
@@ -62,6 +65,17 @@ public class CastContext {
     private ShapeType currentShape;
     private float shapeSpread;
 
+    // Trigger accumulators — accumulated by TRIGGER_HIT/TIMER/DEATH, transferred to next projectile
+    private int pendingHitTrigger;
+    private int pendingTimerTrigger;
+    private int pendingDeathTrigger;
+
+    // Divide-by accumulator — multiplied by DIVIDE_BY spells, consumed by next projectile
+    private int divideFactor = 1;
+
+    // Modifier snapshot for payload boundary restore
+    private List<SpellModifierData> savedModifiers;
+
     // State flags
     private boolean forceBreak;
     private boolean manaDepletedBeforeProjectile;
@@ -78,13 +92,27 @@ public class CastContext {
         public final SpellData spellData;
         public final List<SpellModifierData> modifiers;
         public final int triggerCount;  // 0 for normal, >0 for triggered spells
+        /** Payload spells keyed by trigger type; fired when the parent projectile triggers */
+        public final Map<TriggerType, List<LoadedSpell>> payloads;
 
         public LoadedSpell(ItemStack sourceStack, SpellData spellData,
                           List<SpellModifierData> modifiers, int triggerCount) {
+            this(sourceStack, spellData, modifiers, triggerCount, null);
+        }
+
+        public LoadedSpell(ItemStack sourceStack, SpellData spellData,
+                          List<SpellModifierData> modifiers, int triggerCount,
+                          Map<TriggerType, List<LoadedSpell>> payloads) {
             this.sourceStack = sourceStack;
             this.spellData = spellData;
             this.modifiers = new ArrayList<>(modifiers);
             this.triggerCount = triggerCount;
+            this.payloads = payloads;
+        }
+
+        /** Whether this projectile carries any trigger payload */
+        public boolean hasPayload() {
+            return payloads != null && !payloads.isEmpty();
         }
     }
 
@@ -145,6 +173,81 @@ public class CastContext {
     public ShapeType getCurrentShape() { return currentShape; }
     public float getShapeSpread() { return shapeSpread; }
     public float getSpeedMultiplier() { return wandSpeedMultiplier; }
+    public int getWandSpellsPerCast() { return wandSpellsPerCast; }
+
+    // --- Trigger accumulator accessors ---
+
+    public int getPendingHitTrigger() { return pendingHitTrigger; }
+    public int getPendingTimerTrigger() { return pendingTimerTrigger; }
+    public int getPendingDeathTrigger() { return pendingDeathTrigger; }
+
+    public void incrementPendingTrigger(TriggerType type) {
+        switch (type) {
+            case HIT    -> pendingHitTrigger++;
+            case TIMER  -> pendingTimerTrigger++;
+            case DEATH  -> pendingDeathTrigger++;
+        }
+    }
+
+    public void resetPendingTriggers() {
+        pendingHitTrigger = 0;
+        pendingTimerTrigger = 0;
+        pendingDeathTrigger = 0;
+    }
+
+    public int getTotalPendingTriggers() {
+        return pendingHitTrigger + pendingTimerTrigger + pendingDeathTrigger;
+    }
+
+    // --- Divide-by accumulator ---
+
+    /** Multiply the divide factor (stacks multiplicatively: 2 × 3 = 6 copies) */
+    public void multiplyDivideFactor(int factor) {
+        this.divideFactor *= factor;
+    }
+
+    /** Reset divide factor to 1 (no multiplication) */
+    public void resetDivideFactor() {
+        this.divideFactor = 1;
+    }
+
+    /** Consume and return the current divide factor, resetting it to 1 */
+    public int consumeDivideFactor() {
+        int f = this.divideFactor;
+        this.divideFactor = 1;
+        return f;
+    }
+
+    public int getDivideFactor() {
+        return divideFactor;
+    }
+
+    // --- Modifier snapshot/restore for payload boundaries ---
+
+    public void snapshotModifiers() {
+        savedModifiers = new ArrayList<>(activeModifiers);
+    }
+
+    public void restoreModifiers() {
+        if (savedModifiers != null) {
+            activeModifiers = savedModifiers;
+            savedModifiers = null;
+        }
+    }
+
+    // --- Remaining casts management ---
+
+    public void addRemainingCasts(int amount) {
+        remainingCasts += amount;
+    }
+
+    /**
+     * Estimate remaining readable spells (queue + recall pool).
+     * Used by exhaustive multicast to know how many spells remain.
+     */
+    public int estimateRemainingSpells() {
+        return spellQueue.size() + castedSpells.size();
+    }
 
     /**
      * Check if there are more spells to read
@@ -319,6 +422,40 @@ public class CastContext {
         loadedSpells.add(loaded);
         castedSpells.add(stack);
         consumeModifiers();
+    }
+
+    /**
+     * Load a projectile copy without consuming modifiers.
+     * Used by divide-by to create multiple copies sharing the same modifier stack.
+     */
+    public void loadProjectileNoConsume(ItemStack stack, SpellData data, int triggerCount) {
+        LoadedSpell loaded = new LoadedSpell(stack, data, getActiveModifiers(), triggerCount);
+        loadedSpells.add(loaded);
+        castedSpells.add(stack);
+    }
+
+    /**
+     * Load a projectile spell with trigger payloads attached.
+     * The payload spells are stored in the LoadedSpell and fired when the
+     * parent projectile triggers (on-hit / on-timer / on-death).
+     */
+    public void loadProjectileWithPayload(ItemStack stack, SpellData data,
+                                          Map<TriggerType, List<LoadedSpell>> payloads) {
+        LoadedSpell loaded = new LoadedSpell(stack, data, getActiveModifiers(), 0, payloads);
+        loadedSpells.add(loaded);
+        castedSpells.add(stack);
+        consumeModifiers();
+    }
+
+    /**
+     * Load a projectile with payloads, WITHOUT consuming modifiers.
+     * Used by divide-by to create multiple payload-carrying copies.
+     */
+    public void loadProjectileWithPayloadNoConsume(ItemStack stack, SpellData data,
+                                                    Map<TriggerType, List<LoadedSpell>> payloads) {
+        LoadedSpell loaded = new LoadedSpell(stack, data, getActiveModifiers(), 0, payloads);
+        loadedSpells.add(loaded);
+        castedSpells.add(stack);
     }
 
     /**

@@ -9,6 +9,7 @@ import com.noitacraft.noiracraftmod.spell.ModSpells;
 import com.noitacraft.noiracraftmod.spell.SpellItem;
 import com.noitacraft.noiracraftmod.spell.SpellType;
 import com.noitacraft.noiracraftmod.wand.ModMenuTypes;
+import com.noitacraft.noiracraftmod.worldgen.ModDimensionBlocks;
 import com.noitacraft.noiracraftmod.wand.WandEditorMenu;
 import com.noitacraft.noiracraftmod.wand.WandEditorScreen;
 
@@ -48,6 +49,9 @@ public class NoitaCraftClient {
         event.registerBlockEntityRenderer(ModBlockEntities.FLUID_BLOCK_ENTITY.get(), FluidBlockEntityRenderer::new);
     }
 
+    // Pale yellow tint: 0xFFF5E6A0
+    private static final int PALE_YELLOW = 0xFF_F5E6A0;
+
     @SubscribeEvent
     static void registerItemColors(RegisterColorHandlersEvent.Item event) {
         for (DeferredItem<SpellItem> entry : ModSpells.getSpellsByType(SpellType.MATERIAL)) {
@@ -60,6 +64,13 @@ public class NoitaCraftClient {
                 }, entry.get());
             }
         }
+    }
+
+    @SubscribeEvent
+    static void registerBlockColors(RegisterColorHandlersEvent.Block event) {
+        // Giant Egg tinted pale yellow (reuses dragon egg model)
+        event.register((state, level, pos, tintIndex) -> PALE_YELLOW,
+                ModDimensionBlocks.GIANT_EGG.get());
     }
     
     @SuppressWarnings("unchecked")

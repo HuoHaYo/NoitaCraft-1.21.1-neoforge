@@ -87,16 +87,20 @@ public class SpellItem extends Item {
             case STATIC_PROJECTILE -> Component.translatable("spelltype.noitacraft.static_projectile");
             case MODIFIER -> Component.translatable("spelltype.noitacraft.modifier");
             case MULTICAST -> Component.translatable("spelltype.noitacraft.multicast");
+            case TRIGGER_HIT -> Component.translatable("spelltype.noitacraft.trigger_hit");
+            case TRIGGER_TIMER -> Component.translatable("spelltype.noitacraft.trigger_timer");
+            case TRIGGER_DEATH -> Component.translatable("spelltype.noitacraft.trigger_death");
             case MATERIAL -> Component.translatable("spelltype.noitacraft.material");
             case OTHER -> Component.translatable("spelltype.noitacraft.other");
             case UTILITY -> Component.translatable("spelltype.noitacraft.utility");
             case PASSIVE -> Component.translatable("spelltype.noitacraft.passive");
+            case DIVIDE_BY -> Component.translatable("spelltype.noitacraft.divide_by");
         };
     }
 
     @Override
     public boolean isFoil(ItemStack stack) {
-        return true;
+        return false;
     }
 
     @SuppressWarnings("unchecked")
