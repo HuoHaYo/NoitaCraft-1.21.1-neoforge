@@ -250,10 +250,13 @@ public class CastContext {
     }
 
     /**
-     * Check if there are more spells to read
+     * Check if there are more unread spells in the queue.
+     * Only checks spellQueue — castedSpells is the recall pool, used
+     * internally by getNextSpell() during readCount>0, not a reason to
+     * keep the outer casting loop alive (would be an infinite loop).
      */
     public boolean hasMoreSpells() {
-        return !spellQueue.isEmpty() || !castedSpells.isEmpty();
+        return !spellQueue.isEmpty();
     }
 
     /**

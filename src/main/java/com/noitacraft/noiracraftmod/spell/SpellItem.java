@@ -122,6 +122,9 @@ public class SpellItem extends Item {
                 stack.set(type, merged);
                 return merged;
             }
+            // Static fields match fresh definition — return persisted as-is
+            // without overwriting the component.
+            return persisted;
         }
 
         stack.set(type, fresh);

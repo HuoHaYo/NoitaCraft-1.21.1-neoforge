@@ -142,6 +142,10 @@ public class WandItem extends Item {
         DataComponentType<WandData> type = (DataComponentType<WandData>) ModDataComponents.WAND_DATA.get();
         WandData data = getWandData(stack);
         WandData newData = data.tick();
-        stack.set(type, newData);
+        // Only write back if something actually changed — avoids marking
+        // the stack dirty every tick, which can interfere with save.
+        if (!newData.equals(data)) {
+            stack.set(type, newData);
+        }
     }
 }
