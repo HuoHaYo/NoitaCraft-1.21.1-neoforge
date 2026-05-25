@@ -30,6 +30,13 @@ public class ModDataComponents {
                 return builder.build();
             });
 
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<CastingState>> WAND_CASTING_STATE =
+        DATA_COMPONENTS.register("wand_casting_state",
+            () -> DataComponentType.<CastingState>builder()
+                .persistent(CastingState.CODEC)
+                .networkSynchronized(CastingState.STREAM_CODEC)
+                .build());
+
     public static void register(IEventBus eventBus) {
         DATA_COMPONENTS.register(eventBus);
     }

@@ -2,6 +2,7 @@ package com.noitacraft.noiracraftmod.spell;
 
 import com.noitacraft.noiracraftmod.spell.multicast.ShapeType;
 import com.noitacraft.noiracraftmod.spell.other.TriggerType;
+import com.noitacraft.noiracraftmod.wand.WandSpellInventory;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -10,8 +11,8 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
-import java.util.Stack;
 
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -80,6 +81,12 @@ public class CastContext {
     private boolean forceBreak;
     private boolean manaDepletedBeforeProjectile;
 
+    // Copy mode: Lambda spells copy other spells without consuming their uses
+    private boolean copyMode;
+    private boolean ignoreCopyEffects;  // MU/PHI/SIGMA skip delay/recharge/mana
+    private WandSpellInventory wandInventory;  // For lambda spells to access wand
+    private Player caster;
+
     // For trigger blocks - saved state
     private int savedCastDelay;
     private float savedSpread;
@@ -120,6 +127,15 @@ public class CastContext {
                        int manaMax, int manaChargeSpeed, int capacity,
                        float spread, int spellsPerCast, float speedMultiplier,
                        int currentMana, List<ItemStack> initialSpells) {
+        this(shuffle, castDelay, rechargeTime, manaMax, manaChargeSpeed, capacity,
+             spread, spellsPerCast, speedMultiplier, currentMana, initialSpells, List.of());
+    }
+
+    public CastContext(boolean shuffle, int castDelay, int rechargeTime,
+                       int manaMax, int manaChargeSpeed, int capacity,
+                       float spread, int spellsPerCast, float speedMultiplier,
+                       int currentMana, List<ItemStack> initialSpells,
+                       List<ItemStack> initialCasted) {
         this.wandShuffle = shuffle;
         this.wandCastDelay = castDelay;
         this.wandRechargeTime = rechargeTime;
@@ -140,14 +156,14 @@ public class CastContext {
         this.totalRechargeTime = rechargeTime;
         this.totalSpread = spread;
 
-        // Initialize spell queue - shuffle if needed
+        // Initialize spell queue - shuffle if needed (only for fresh cycles)
         List<ItemStack> spellsToLoad = new ArrayList<>(initialSpells);
-        if (shuffle && !spellsToLoad.isEmpty()) {
+        if (shuffle && !spellsToLoad.isEmpty() && initialCasted.isEmpty()) {
             Collections.shuffle(spellsToLoad);
         }
 
         this.spellQueue = new LinkedList<>(spellsToLoad);
-        this.castedSpells = new ArrayList<>();
+        this.castedSpells = new ArrayList<>(initialCasted);
         this.loadedSpells = new ArrayList<>();
         this.activeModifiers = new ArrayList<>();
         this.recalledSpells = new ArrayList<>();
@@ -222,6 +238,17 @@ public class CastContext {
         return divideFactor;
     }
 
+    // --- Copy mode for Lambda spells ---
+
+    public void setCopyMode(boolean v) { this.copyMode = v; }
+    public boolean isCopyMode() { return copyMode; }
+    public void setIgnoreCopyEffects(boolean v) { this.ignoreCopyEffects = v; }
+    public boolean isIgnoreCopyEffects() { return ignoreCopyEffects; }
+    public void setWandInventory(WandSpellInventory inv) { this.wandInventory = inv; }
+    public WandSpellInventory getWandInventory() { return wandInventory; }
+    public void setCaster(Player p) { this.caster = p; }
+    public Player getCaster() { return caster; }
+
     // --- Modifier snapshot/restore for payload boundaries ---
 
     public void snapshotModifiers() {
@@ -233,6 +260,18 @@ public class CastContext {
             activeModifiers = savedModifiers;
             savedModifiers = null;
         }
+    }
+
+    // --- Persistent state accessors ---
+
+    /** Remaining spells in the queue (not yet polled), for persistence across right-clicks. */
+    public List<ItemStack> getRemainingSpellQueue() {
+        return new ArrayList<>(spellQueue);
+    }
+
+    /** All spells cast since last recharge, for persistence across right-clicks. */
+    public List<ItemStack> getCastedSpells() {
+        return new ArrayList<>(castedSpells);
     }
 
     // --- Remaining casts management ---
@@ -265,6 +304,14 @@ public class CastContext {
     public ItemStack getNextSpell() {
         if (!spellQueue.isEmpty()) {
             return spellQueue.poll();
+        }
+
+        // Recall: spells that don't consume readCount (modifiers, multicasts, triggers)
+        // need another spell to be useful. When readCount > 0 and queue is empty,
+        // recall from castedSpells to find one. When readCount == 0, the chain is
+        // satisfied and recall does not fire.
+        if (readCount <= 0) {
+            return null;
         }
 
         // Recall from casted spells

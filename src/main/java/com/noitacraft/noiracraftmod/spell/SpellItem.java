@@ -95,6 +95,7 @@ public class SpellItem extends Item {
             case UTILITY -> Component.translatable("spelltype.noitacraft.utility");
             case PASSIVE -> Component.translatable("spelltype.noitacraft.passive");
             case DIVIDE_BY -> Component.translatable("spelltype.noitacraft.divide_by");
+            case LAMBDA -> Component.translatable("spelltype.noitacraft.lambda");
         };
     }
 

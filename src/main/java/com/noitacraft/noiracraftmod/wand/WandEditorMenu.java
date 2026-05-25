@@ -104,6 +104,11 @@ public class WandEditorMenu extends AbstractContainerMenu {
             spells.setStack(i, stack);
         }
         wandStack.set(type, spells);
+
+        // Invalidate persistent casting state — spell references are stale
+        DataComponentType<CastingState> stateType =
+            (DataComponentType<CastingState>) ModDataComponents.WAND_CASTING_STATE.get();
+        wandStack.set(stateType, CastingState.EMPTY);
     }
 
     @SuppressWarnings("unchecked")

@@ -13,6 +13,8 @@ public enum SpellType {
     TRIGGER_DEATH,
     /** Multiplies the next projectile spell by N copies (stacks multiplicatively) */
     DIVIDE_BY,
+    /** Meta-spell that copies other spells (Alpha, Gamma, Tau, Omega, Mu, Phi, Sigma, Zeta) */
+    LAMBDA,
     MATERIAL,
     OTHER,
     UTILITY,

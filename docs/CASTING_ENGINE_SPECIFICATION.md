@@ -37,14 +37,14 @@
 
 | 术语 | 英文 | 变量/类 | 定义 |
 |------|------|---------|------|
-| **施法数** | Casts Per Click | `CastContext.remainingCasts` | 本次右键点击将产生的独立法术链数量。初始值 = `wand.spellsPerCast`，多重施法(首位)可增加 |
-| **读法数** | Read Count | `CastContext.readCount` | 当前法术链中还需读取的法术数。每读取一个投射物消耗1，多重施法(中位)增加 N-1 |
+| **施法数** | Casts Per Click | `CastContext.remainingCasts` | 本次右键点击将产生的独立法术链数量。初始值 = `wand.spellsPerCast`，不再由多重施法修改 |
+| **读法数** | Read Count | `CastContext.readCount` | 当前法术链中还需读取的法术数。每读取一个投射物消耗1，多重施法增加 N-1 |
 | **触发数** | Trigger Count | `CastContext.triggerCount` / `SpellData.triggerCount` | 触发型投射物携带的载荷层数。内置触发(isTriggered=true)的 triggerCount 决定载荷中投射物数量 |
 | **法术链** | Spell Chain | `LoadedSpell` 列表(同链) | 一次 `remainingCasts` 迭代中加载的所有投射物法术。属于同一施法数下的子批次 |
 | **法术块** | Spell Block | `payloads` Map | 触发式投射物的载荷(被触发的法术)。是一个独立的迷你施法上下文，与主链的延迟/散射隔离 |
 | **装载/上膛** | Load | `CastContext.loadedSpells` | 已读取完毕、准备发射的投射物。`loadedSpells` 是所有法术链投射物的并集 |
 | **已释放** | Casted | `CastContext.castedSpells` | 已经处理过的法术(用于召回)。触发载荷中的法术也会被标记为 casted |
-| **召回** | Recall | `CastContext.getNextSpell()` | 当 spellQueue 为空中且 readCount > 0 时，从 `castedSpells` 重新读取 |
+| **召回** | Recall | `CastContext.getNextSpell()` | 当 spellQueue 为空且 `readCount>0` 时(链还需要法术)，从 `castedSpells` 重新读取。不跨右键。 |
 | **载荷** | Payload | `LoadedSpell.payloads` | 触发式投射物携带的子法术块。按 `TriggerType` 分类(HIT/TIMER/DEATH) |
 | **修正修饰数** | Modifier Application Count | `SpellModifierData.remainingApplications` | 修正可作用的投射物数量。多重施法可放大此计数 |
 | **速度加成** | Speed Multiplier | `wand.speedMultiplier` | 法杖隐藏属性，修饰投射物飞行速度(默认1.0) |
@@ -53,16 +53,16 @@
 ### 1.1 施法数 vs 读法数 vs 触发数的区别
 
 ```
-右键点击(一次)
-├── 法术链#1 (remainingCasts=1) ← 施法数控制
-│   ├── 投射物A (readCount -= 1) ← 读法数控制
-│   ├── 修正修饰B (readCount 不变)
-│   ├── 多重施法C (readCount += N-1)
-│   └── 投射物D (readCount -= 1) ← 与A共享修正B
-├── 法术链#2 (remainingCasts=0, spellQueue还有内容)
-│   ├── 投射物E ← 新链，修正栈被清除
-│   └── 投射物F
-└── 法术链#3 ...继续直到 spellQueue 耗尽
+右键点击(一次) — spellsPerCast=3 的示例
+├── 法术链#1 (remainingCasts=2) ← 施法数控制链数
+│   ├── 投射物A (readCount -= 1) ← 读法数控制块内法术
+│   ├── 修正修饰B (readCount 不变) ← 不消耗,粘附后续
+│   └── 投射物C (readCount -= 1) ← A与C共享修正B
+├── 法术链#2 (remainingCasts=1) ← 新链,修正栈被清除
+│   └── 投射物D
+├── 法术链#3 (remainingCasts=0) ← 最后一链
+│   └── 投射物E
+(remainingCasts=0 → 循环终止, 剩余法术留在队列下轮右键)
 ```
 
 触发数仅用于触发式投射物的载荷层：
@@ -146,7 +146,7 @@ record SpellData(
 | PROJECTILE | -1 | 是(含 divide factor 乘数) | 快照触发的累加器 → 递归读载荷 |
 | STATIC_PROJECTILE | -1 | 是(velocity=0) | 同上 |
 | MODIFIER | 不变 | 否 | 推入 activeModifiers 栈 |
-| MULTICAST | 不变 | 否 | 首位→remainingCasts=N / 中位→readCount+=N-1 / BURST_X→穷举 |
+| MULTICAST | 不变 | 否 | readCount+=N-1, extendModifiers / BURST_X→穷举 |
 | TRIGGER_HIT | 不变 | 否 | pendingHitTrigger++ |
 | TRIGGER_TIMER | 不变 | 否 | pendingTimerTrigger++ |
 | TRIGGER_DEATH | 不变 | 否 | pendingDeathTrigger++ |
@@ -183,12 +183,15 @@ record SpellData(
   │   └── pending*Trigger = 0
   │
   ├── Step 4: 主施法循环
-  │   └── while (remainingCasts > 0 || hasMoreSpells()) && !forceBreak:
-  │       ├── resetReadCount()       // readCount = 1
-  │       ├── clearRecalledSpells()   // 清空召回记录
+  │   └── while (remainingCasts > 0) && hasMoreSpells() && !forceBreak:
+  │       ├── resetReadCount()          // readCount = 1
+  │       ├── clearRecalledSpells()      // 清空召回记录
   │       ├── clearModifiersForNewChain() // 清空非 always-cast 修正
-  │       ├── processSpellBlock()     // 内部循环: 按 readCount 读取
-  │       └── if remainingCasts > 0: remainingCasts--
+  │       ├── processSpellBlock()        // 内部循环: 按 readCount 读取
+  │       └── remainingCasts--           // 每链后递减
+  │
+  ├── Step 5: 持久化施法状态
+  │   └── queue空→充能(重建队列+清空召回池) / queue非空→存储剩余队列+召回池
   │
   ├── Step 5: 结果判定
   │   ├── loadedSpells 为空 → CAST_FAIL / MANA_DEPLETED
@@ -212,10 +215,10 @@ record SpellData(
 ### 5.1 外层循环条件
 
 ```
-while (remainingCasts > 0 || hasMoreSpells()) && !forceBreak:
+while (remainingCasts > 0) && hasMoreSpells() && !forceBreak:
 ```
 
-**关键设计**：即使 `remainingCasts` 归零，只要 `spellQueue` 中还有未读法术，循环就会继续。这保证了法杖中的所有法术都会被依次处理(Noita 行为)。
+**关键设计**：`hasMoreSpells()` 直接进入循环条件——若队列已空，`remainingCasts` 的剩余链不会开启。法术跨右键循环通过**持久化施法状态**实现：每次施法后，剩余队列和召回池存回法杖。下次右键从上次停下的位置继续。当队列耗尽时，立即充能——从物品栏重建队列、清空召回池（若 `shuffle=true` 则洗牌）。召回仅在同一链内（`readCount > 0` 且 queue 为空）生效。
 
 ### 5.2 每次法术链迭代的初始化
 
@@ -254,13 +257,18 @@ while readCount > 0 && !forceBreak:
 
 ```
 优先从 spellQueue.poll() 取
-如果 spellQueue 为空 → 尝试召回(castedSpells)
+如果 spellQueue 为空 AND readCount > 0 → 尝试召回(castedSpells)
+如果 spellQueue 为空 AND readCount <= 0 → 返回 null (链已满足,自然终止)
     召回规则:
     - 遍历 castedSpells
     - 跳过已在 recalledSpells 或 loadedSpells 中的法术(防无限循环)
     - 找到第一个可用 → 返回
     - 无可用 → 返回 null
 ```
+
+**原理**: 不消耗 readCount 的法术(修正/多重施法/触发/Divide By)需要一个投射物来完成自身作用——召回就是为了找到那个法术。`readCount > 0` 即表示"当前链还需要法术"，此时触发召回是正确的。当 `readCount == 0`，链已满足，不召回。
+
+**外循环守卫**: 每轮法术链结束后，外循环检查 `hasMoreSpells()`(即 `spellQueue` 是否为空)。若队列已空，`break` 退出外循环——防止 `remainingCasts` 开启一个队列为空的新链。下次右键时物品栏重新读取法术队列，若 `shuffle=true` 则洗牌。
 
 ---
 
@@ -316,15 +324,12 @@ while readCount > 0 && !forceBreak:
 
 ### 6.3 MULTICAST — `processMulticastSpell()`
 
-**两种语义**:
+**唯一语义**: 多重施法永远在当前链内扩展读法数，不区分首位/中位:
 
 ```
-首位(法术链开头, loadedSpells为空 && remainingCasts == spellsPerCast):
-    remainingCasts = max(remainingCasts, N)  // "此次右键射出N条法术链"
-
-中位(法术链中间, 已有 loadedSpells 或 remainingCasts < spellsPerCast):
-    readCount += N-1                         // "当前链中多读N-1个投射物"
-    extendModifiers(N-1)                     // 当前修正修饰数也扩展N-1
+N重施法:
+    readCount += N-1          // 当前链中多读N-1个法术
+    extendModifiers(N-1)      // 修正修饰数也扩展N-1
 ```
 
 **穷举多重施法(BURST_X, isExhaustive=true)**:
@@ -332,6 +337,8 @@ while readCount > 0 && !forceBreak:
 remaining = estimateRemainingSpells()  // queue + casted 中的剩余法术数
 readCount += remaining
 ```
+
+不消耗 readCount，不改变 remainingCasts。`hasMoreSpells()` 在外循环条件中自然地防止了队列空时开启新链。
 
 ### 6.4 TRIGGER_HIT / TRIGGER_TIMER / TRIGGER_DEATH — `processTriggerSpell()`
 
@@ -499,43 +506,45 @@ for (int i = 0; i < divideCopies; i++) {
 
 ## 9. 多重施法语义
 
-### 9.1 首位 vs 中位判定
+### 9.1 唯一语义: 扩展读法数
 
-```java
-boolean isFirstInCast = ctx.getRemainingCasts() == ctx.getWandSpellsPerCast()
-                     && ctx.getLoadedSpells().isEmpty();
+多重施法不分首位/中位——永远在当前法术链内扩展读法数:
+
+```
+N重施法 → readCount += N-1
+         extendModifiers(N-1)  // 修正修饰数同步扩展
 ```
 
-**首位**: 整个右键点击的第一个法术，且 `remainingCasts` 尚未被消耗。
-**中位**: 其余情况。
+不消耗 readCount，不改变 remainingCasts。
 
-### 9.2 首位语义: "多法术链"
+### 9.2 示例: 四重施法
 
 ```
 法杖: 四重施法 火花弹 火花弹 火花弹 火花弹
 spellsPerCast = 1
 
 处理:
-  四重施法(首位) → remainingCasts = max(1, 4) = 4
-  火花弹#1 → chain#1, remainingCasts=3
-  火花弹#2 → chain#2, remainingCasts=2
-  火花弹#3 → chain#3, remainingCasts=1
-  火花弹#4 → chain#4, remainingCasts=0
-  队列空 → 循环结束
+  remainingCasts=1
+  四重施法 → readCount = 1 + 3 = 4
+  火花弹#1 → readCount=3
+  火花弹#2 → readCount=2
+  火花弹#3 → readCount=1
+  火花弹#4 → readCount=0
+  remainingCasts=0 → 循环结束
 
-结果: 4个法术链,每链1个投射物
+结果: 1条法术链,4个投射物(共享修正)
 ```
 
-### 9.3 中位语义: "多读法术"
+### 9.3 示例: 法术链中多重施法
 
 ```
 法杖: 火花弹 四重施法 火花弹 火花弹 火花弹
 spellsPerCast = 1
 
 处理:
-  火花弹#1 → chain#1, 上膛, remainingCasts=0
-  (spellQueue非空,继续)
-  四重施法(中位) → readCount = 1 + 3 = 4
+  火花弹#1 → readCount=0, chain#1结束, remainingCasts=0
+  hasMoreSpells=true → 外循环继续
+  四重施法 → readCount=1+3=4
   火花弹#2 → readCount=3
   火花弹#3 → readCount=2
   火花弹#4 → readCount=1
@@ -545,19 +554,16 @@ spellsPerCast = 1
 
 ### 9.4 修正扩展
 
-中位多重施法会调用 `extendModifiers(N-1)`，将每个活跃修正的 `remainingApplications` 增加 N-1：
+多重施法调用的 `extendModifiers(N-1)` 将每个活跃修正修饰数增加 N-1:
 
 ```
 法杖: 暴击 二重施法 火花弹 火花弹
 处理:
   暴击 → activeModifiers = [暴击 ×1]
-  二重施法(中位) → extendModifiers(1)
-    → activeModifiers = [暴击 ×2]
+  二重施法 → extendModifiers(1) → [暴击 ×2]
   火花弹#1 → 消耗暴击1次 → [暴击 ×1]
   火花弹#2 → 消耗暴击1次 → []
 ```
-
-这样多重施法"放大"了修正的作用范围。
 
 ### 9.5 穷举多重施法(BURST_X)
 
@@ -572,7 +578,7 @@ spellsPerCast = 1
   火花弹#2 → readCount=3
   火花弹#3 → readCount=2
   爆炸   → readCount=1
-  queue空,循环结束
+  remainingCasts=0 → 循环结束
 
 结果: 4个投射物(共享暴击修正)
 ```
@@ -650,49 +656,64 @@ NoitaCraft:
 
 ### 11.1 触发条件
 
-当 `spellQueue` 为空但 `readCount > 0` 时:
+当 `spellQueue` 为空且 `readCount > 0` 时触发。不消耗 readCount 的法术(修正/多重施法/触发/Divide By)需要另一个法术来完成自身作用，召回从 `castedSpells` 中寻找那个法术。
 
 ```
 getNextSpell():
-    if spellQueue.isEmpty():
-        for each spell in castedSpells:
-            if !recalledSpells.contains(spell)
-               && !loadedSpells.contains(spell)  // 防召回已上膛法术
-               → recalledSpells.add(spell)
-               → return spell
+    if !spellQueue.isEmpty() → poll and return
+    if readCount <= 0 → return null     // 链已满足,不召回
+    // 以下为召回逻辑:
+    for each spell in castedSpells:
+        if !recalledSpells.contains(spell)
+           && !loadedSpells.contains(spell)  // 防召回已上膛法术
+           → recalledSpells.add(spell)
+           → return spell
 ```
 
-### 11.2 召回终止条件
+### 11.2 召回 vs 充能洗牌
 
+| 机制 | 层级 | 触发条件 | 效果 |
+|------|------|---------|------|
+| **召回** | 链内(intra-chain) | readCount > 0 且 queue 为空 | 从 castedSpells 重新读取法术，继续当前链 |
+| **充能洗牌** | 右键间(inter-click) | 外循环检测到 queue 为空 → break | 下次右键时从物品栏重新读取，`shuffle=true` 时洗牌 |
+
+**关键规则**: 外循环每轮链结束后检查 `hasMoreSpells()`。若队列为空，直接 `break`——`remainingCasts` 不会开启一个队列为空的新链。下次右键时物品栏重新读取法术队列，若 `shuffle=true` 则洗牌，法术跨右键循环由此实现。
+
+### 11.3 召回终止条件
+
+- `readCount <= 0` → 立即返回 null，链已满足
 - 所有 `castedSpells` 都已被召回 → 返回 null → 循环终止
 - 即将召回的法术已在 `loadedSpells` 中(本次已上膛) → 跳过,继续搜索
 - 所有法术都已上膛 → 无法召回,循环终止
 
-### 11.3 示例
+### 11.4 示例
 
 ```
 法杖: 光 火花弹 火花弹 八重施法 火花弹 火花弹 火花弹 暴击
 spellsPerCast=1
 
-第1次右键: 光 → 火花弹 → 上膛
-第2次右键: 光(召回) → 火花弹 → 上膛
+第1次右键: 光 → 火花弹 → 上膛。队列剩6法术,外循环不break。
+          但 remainingCasts=0,循环结束。
+第2次右键: 物品栏重新读取 → 队列全满 → 光 → 火花弹 → 上膛
 第3次右键:
-  光(召回) → 暴击 → 八重施法(中位) → readCount=8
+  光(队列) → 暴击(队列) → 八重施法 → readCount=8
   → 火花弹#1(队列) → readCount=7
   → 火花弹#2(队列) → readCount=6
   → 火花弹#3(队列) → readCount=5
-  → (队列空,召回) → 火花弹#1(召回) → readCount=4
+  → (队列空, readCount=5 > 0 → 召回) → 火花弹#1(召回) → readCount=4
   → 火花弹#2(召回) → readCount=3
   → 火花弹#3(召回) → readCount=2
   → 光(召回) → readCount=1
   → 暴击(召回) → readCount=1 (修正不消耗)
   → 火花弹#1(召回,已在loadedSpells) → 跳过
-  → 无更多 → 循环终止
+  → 无更多 → readCount仍为1,但无新法术可召回 → 循环终止
+  链结束, queue为空 → hasMoreSpells=false → 外循环break
+  下次右键: 物品栏重新读取,洗牌(若shuffle=true)
 ```
 
-### 11.4 召回与施法数的关系
+### 11.5 召回与施法数的关系
 
-**施法数不触发召回**。只有读法数(readCount)会触发召回。这意味着当 `remainingCasts > 0` 但 `spellQueue` 为空且无更多可召回法术时，剩余的施法数会被浪费。
+**施法数不触发召回**。外循环在每轮链结束后检查队列是否为空——若空则 `break`，不会给 `remainingCasts` 机会开启空队列的新链。召回仅在同一链内(`readCount > 0` 且 queue 为空)生效。
 
 ---
 
@@ -752,7 +773,7 @@ totalCastDelay = wand.castDelay + Σ(每个法术的castDelay修正)
 - 在冷却期间无法再次施法
 - 最低0刻
 
-### 14.2 充能时间 (Recharge Time)
+### 14.2 充能时间 (Recharge Time) 
 
 ```
 totalRechargeTime = max(wand.rechargeTime, 每个法术的rechargeTime修正)
@@ -1016,72 +1037,68 @@ return fresh
 
 ```
 法术队列: 光 四重施法 火花弹 火花弹 火花弹 暴击 火花弹
-期望: 光修饰四个火花弹, 暴击仅修饰第四个
 
-过程:
+过程(同一链内):
   光(MODIFIER) → activeModifiers = [光×1], readCount=1
-  四重施法(首位) → remainingCasts = max(1,4) = 4, readCount=1
-  火花弹#1 → chain#1, 消耗光, activeModifiers=[], remainingCasts=3
-  火花弹#2 → chain#2, remainingCasts=2
-  火花弹#3 → chain#3, remainingCasts=1
-  暴击 → activeModifiers=[暴击×1]
-  火花弹#4 → chain#4, 消耗暴击, remainingCasts=0
+  四重施法 → readCount=1+3=4, extendModifiers(3) → [光×4]
+  火花弹#1 → 消耗光1次, readCount=3, [光×3]
+  火花弹#2 → 消耗光1次, readCount=2, [光×2]
+  火花弹#3 → 消耗光1次, readCount=1, [光×1]
+  暴击 → activeModifiers=[暴击×1], readCount=1
+  火花弹#4 → 消耗暴击, loaded with 光+暴击, readCount=0
+  remainingCasts=0 → 循环结束
 
-结果: 4个法术链 → 前3个火花弹有光修饰,第4个有暴击修饰(无光)
-Noita差异: Noita中光会修饰所有4个火花弹
+结果: 4个火花弹——前3个带光修正,第4个带光+暴击修正
+     全部在同一链内,修正共享范围完整
 ```
 
-### 示例2: 修正+多重施法(中位)+召回
+### 示例2: 修正+多重施法+召回
 
 ```
 法术队列: 光 火花弹 火花弹 四重施法 火花弹 火花弹 火花弹 暴击
+spellsPerCast=1
 
 第1次右键:
-  光 → modifier, 火花弹 → projectile, chain结束
-  loaded: [光→火花弹]
-  casted: [光, 火花弹]
-  冷却 = 法杖冷却 + 火花弹冷却
+  光(修正) → 火花弹#1(投射物) → 上膛
+  发射: 光修正的火花弹 → 进入冷却
 
-第2次右键:
-  光(召回) → modifier
-  火花弹(召回) → projectile
-  loaded: [光→火花弹]
-  冷却 = 法杖冷却 + 火花弹冷却
+第2次右键 (冷却结束后,未充能):
+  光(修正) → 火花弹#2(投射物) → 上膛
+  发射: 光修正的火花弹 → 进入冷却
 
-第3次右键:
-  光(召回) → modifier
-  暴击(队列) → modifier, activeModifiers=[光, 暴击]
-  四重施法(中位) → readCount=1+3=4, extendModifiers(3)
-  火花弹#1(队列) → 消耗光1次, activeModifiers=[光×2, 暴击×2]
-  火花弹#2(队列) → 消耗光1次, [光×1, 暴击×1]
-  火花弹#3(队列) → 消耗光+暴击, []
-  队列空, readCount=1, 开始召回
-  火花弹#1(召回) → projectile, readCount=0
-  loaded: [光→暴击→火花弹#1, 光→暴击→火花弹#2, 暴击→火花弹#3, 火花弹#1]
-  冷却 = 法杖冷却 + 4×火花弹冷却 + 暴击冷却(如果有)
-  充能 = max(法杖充能, 所有法术充能修正的最大值)
+第3次右键 (冷却结束后):
+  光(修正) → 火花弹#3 → 火花弹#4 → 四重施法(读法数+3)
+  → 火花弹#5 → 暴击(修正)
+  → 队列空,读法数>0 → 召回: 光 → 火花弹#1 → 火花弹#2(已上膛,跳过)
+  发射: 三个普通火花弹,一个带有暴击与光修正的火花弹
+  队列耗尽 → 充能(下次右键若乱序则洗牌)
+
+结果: 第1次1个,第2次1个,第3次4个(3普通+1光+暴)
 ```
 
-### 示例3: 修正+多重施法(中位)+防重入召回
+### 示例3: 八重施法+防重入召回
+
+与示例2的区别: 四重→八重(多读7个法术)。
 
 ```
 法术队列: 光 火花弹 火花弹 八重施法 火花弹 火花弹 火花弹 暴击
+spellsPerCast=1
 
-第1~2次同示例2。
+第1~2次右键: 与示例2相同(光→火花弹)
 
 第3次右键:
-  ...(类似示例2)...
-  八重施法(中位) → readCount=1+7=8
-  火花弹#1,#2,#3(队列) → readCount=5
-  火花弹#1,#2,#3(召回) → readCount=2
-  光(召回) → activeModifiers添加光
-  readCount=2,继续召回
-  火花弹#1(召回且在loadedSpells中) → 跳过!
-  暴击(召回) → activeModifiers添加暴击
-  火花弹#2(召回且在loadedSpells中) → 跳过!
-  无更多可召回法术 → 循环终止
+  光(修正) → 火花弹#3 → 火花弹#4 → 八重施法(读法数+7)
+  → 火花弹#5 → 暴击(修正)
+  → 队列空,读法数>0 → 召回: 光 → 火花弹#1 → 火花弹#2
+  → 继续召回: 八重施法(已召回,跳过) → 火花弹#3(已上膛,跳过) → ...
+  发射: 四个普通火花弹,一个带有暴击与光修正的火花弹
+  充能
 
-关键: 已被loadedSpells包含的法术不会被再次召回(防无限循环)
+结果: 第1~2次各1个,第3次5个(4普通+1暴击+光修正)
+
+关键: 八重施法比四重多扩展4个读法数,召回2个火花弹后仍有余量,
+      但下一个召回的火花弹已在本次上膛列表中 → isInCurrentChain守卫拦截,
+      防止无限循环。
 ```
 
 ### 示例4: 触发火花弹 + 普通火花弹
@@ -1108,18 +1125,16 @@ Noita差异: Noita中光会修饰所有4个火花弹
 
 ```
 法术队列: 双重施法 触发火花弹 火花弹
+spellsPerCast=1
 
 过程:
-  双重施法(首位) → remainingCasts = 2, readCount=1
-  触发火花弹 → chain#1, read内置触发, 读载荷火花弹
-    loaded: [触发火花弹 + payloads[HIT]=[火花弹]]
-    remainingCasts=1
-  队列空, remainingCasts=1, 但hasMoreSpells=false
-  (触发火花弹已处理,载荷火花弹已读入payload,不再参与主链)
+  双重施法 → readCount=2
+  触发火花弹(PROJECTILE, isTriggered) → readCount=1, addLayers=1
+    readPayloadSpells(1): 火花弹(队列) → payload=[火花弹]
+  队空, readCount=1>0 → 召回(双重施法→readCount扩展,但无更多可加载法术)
+  remainingCasts=0 → 循环结束
 
-结果: 发射1个触发火花弹。命中后发射1个火花弹。
-冷却 = 法杖冷却 + 触发火花弹冷却
-充能 = max(法杖充能, 触发火花弹充能)
+结果: 1个触发火花弹,命中后发射1个火花弹
 ```
 
 ### 示例6: 双重施法 + 触发火花弹 + 火花弹 + 火花弹
@@ -1223,27 +1238,24 @@ Noita差异: Noita中光会修饰所有4个火花弹
 结果: 1个普通 + 1个触发(载荷1个火花弹)
 ```
 
-### 示例11: 火 暴
+### 示例11: 火 暴 (召回修正)
 
 ```
 法术队列: 火花弹 暴击
+spellsPerCast=1
 
 第1次右键:
-  火花弹 → chain#1, activeModifiers=[], loaded=[火花弹]
-  队列剩余: [暴击], remainingCasts=0, 但 spellQueue 非空
-  暴击 → chain#2, readCount=1, activeModifiers=[暴击]
-  队列空, hasMoreSpells=false, 循环结束
-  (暴击没有被投射物消耗,loaded=[火花弹])
+  火花弹 → 上膛,发射
+  进入冷却
 
-结果: 只发射1个普通火花弹(暴击没有被应用,因为没有后续投射物)
+第2次右键 (冷却结束后):
+  暴击(修正) → 队空,读法数>0 → 召回: 火花弹 → 上膛
+  发射: 暴击修正的火花弹
+  进入冷却, 充能(队列耗尽)
 
-第2次右键:
-  火花弹(召回) → chain#1
-  暴击(召回) → chain#2, modifier
-  队列空, remainingCasts被消耗,但暴击无后续投射物,修正被丢弃
-  loaded=[火花弹]
+第3次右键: 同第1次(充能后重新开始)
 
-结果: 从第2次开始,暴击会修饰召回的后续法术
+结果: 暴击在下次右键通过召回修饰火花弹。充能后重置,循环往复。
 ```
 
 ### 示例12: 修正+触发边界
@@ -1281,7 +1293,7 @@ Noita差异: Noita中光会修饰所有4个火花弹
 - 主链触发火花弹无修正
 ```
 
-### 示例13: 施法数=2 不召回
+### 示例13: 施法数严格控制链数 + 充能洗牌
 
 ```
 法杖: spellsPerCast=2
@@ -1289,18 +1301,29 @@ Noita差异: Noita中光会修饰所有4个火花弹
 
 第1次右键:
   火花弹#1 → chain#1, remainingCasts=1
+  hasMoreSpells=true → 继续
   火花弹#2 → chain#2, remainingCasts=0
-  remainingCasts=0 && 队列非空 → 继续循环
-  火花弹#3 → chain#3, remainingCasts保持0(已为0,不减)
-  loaded=[火花弹#1, 火花弹#2, 火花弹#3]
-
-结果: 3个火花弹全部发射,施法数用完但法术耗尽才停止
+  循环终止 (remainingCasts=0)
+  loaded=[火花弹#1, 火花弹#2], 队列剩[火花弹#3]
 
 第2次右键:
-  队列空, 召回
-  火花弹#1,#2,#3 → 按规则依次召回
+  物品栏重新读取 → 队列=[火花弹#3]
+  火花弹#3 → chain#1, readCount=0, remainingCasts=1
+  hasMoreSpells=false → break! (不进入chain#2)
+  loaded=[火花弹#3]
+  队列空 → 下次右键物品栏重新读取, shuffle时洗牌
 
-结果: 施法数不参与召回机制(readCount才参与)
+第3次右键:
+  物品栏重新读取 → 队列=[火花弹#1, 火花弹#2, 火花弹#3](可能乱序)
+  行为与第1次右键完全相同:
+  火花弹#x → chain#1, remainingCasts=1
+  火花弹#y → chain#2, remainingCasts=0
+  loaded=[火花弹#x, 火花弹#y]
+
+结果: remainingCasts严格控制每次右键的链数;
+      队列空时外循环break,不开启空链;
+      法术跨右键循环通过物品栏重新读取(+洗牌)实现;
+      召回仅在同一链内(readCount>0且queue空)生效。
 ```
 
 ### 示例14: 暴 火 火 (修正作用范围)
@@ -1424,6 +1447,12 @@ ZETA: 随机施放法杖中一个法术
 
 需要在 `processOtherSpell()` 中添加 `spellQueue` 的直接索引访问。
 
+这些带有索引的法术在读取时进行索引，不在装填完法杖后进行。
+例如：
+一分为十 ZETA
+效果是十个不尽相同的法术
+而非预先随即好的某个法术施放十次
+
 ### 22.2 条件法术(IF/ELSE)
 
 ```
@@ -1431,6 +1460,16 @@ IF_ENEMY / IF_PROJECTILE / IF_HP / IF_HALF / IF_END / IF_ELSE
 ```
 
 需要在 CastContext 中添加条件块栈和跳过模式。
+需要添加投射物附近实体索引功能
+#### 判断法术
+IF_ENEMY 如果附近敌人少于15个，则跳过下一个法术
+IF_PROJECTILE
+IF_HP
+IF_HALF
+#### 结束标签
+IF_END “判断法术”仅能作用其下一个法术，如果“判断法术”和“否则标签”后有IF_END则会作用于两者之间所有法术
+#### 否则标签
+IF_ELSE 带有IF_END的效果基础上，如果其前面的“判断法术”为真则跳过后面的一个法术
 
 ### 22.3 随机法术
 
@@ -1576,13 +1615,13 @@ JSON (noitacraft_spells.json)
 3. ✅ 触发载荷不贡献主链 castDelay 和 spread(蓝耗贡献)
 4. ✅ 触发载荷使用父投射物坐标系发射
 5. ✅ Divide By 乘法叠加，所有副本共享修正栈(最后一份消耗修正)
-6. ✅ 多重施法首位=多链，中位=多读+BURST_X=穷举
+6. ✅ 多重施法统一语义：永远扩展当前链读法数(N-1)，BURST_X=穷举
 7. ✅ 召回不召回已 loaded 法术，防无限循环
 8. ✅ 新链清空非 always-cast 修正
 9. ✅ 材料法术不预消耗使用次数(投射物成功放置后消耗)
 10. ✅ castDelay 累加，rechargeTime 取最大
 11. ✅ spread 累加，钳制>=0
-12. ✅ 主循环在 spellQueue 耗尽前不休止(Noita 行为)
+12. ✅ 主循环由 remainingCasts 严格控制；每链后检查 hasMoreSpells，队列空则 break；法术跨右键循环通过物品栏重新读取(+洗牌)实现
 13. ✅ HIT 载荷仅首次命中时发射(hasHit 门控)
 14. ✅ DEATH 载荷在每次 discard() 前发射
 15. ✅ PASSIVE 在预处理阶段应用，施法时等同空法术
