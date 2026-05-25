@@ -34,7 +34,30 @@ public class Config {
             .comment("A list of items to log on common setup.")
             .defineListAllowEmpty("items", List.of("minecraft:iron_ingot"), () -> "", Config::validateItemName);
 
+    // --- Debug Monitor ---
+    public static final ModConfigSpec.BooleanValue DEBUG_MODE = BUILDER
+            .comment("Enable NoitaCraft debug monitor. When enabled, casting data is collected and displayed.")
+            .define("debugMode", false);
+
+    public static final ModConfigSpec.BooleanValue DEBUG_HUD_ENABLED = BUILDER
+            .comment("Show the debug HUD overlay on screen. Requires debugMode=true.")
+            .define("debugHudEnabled", true);
+
+    public static final ModConfigSpec.BooleanValue DEBUG_LOG_ENABLED = BUILDER
+            .comment("Output detailed debug logs to the game log. Requires debugMode=true.")
+            .define("debugLogEnabled", false);
+
+    public static final ModConfigSpec.BooleanValue DEBUG_PROJECTILE_TRAIL = BUILDER
+            .comment("Render projectile flight trail particles when debug mode is active.")
+            .define("debugProjectileTrail", false);
+
     static final ModConfigSpec SPEC = BUILDER.build();
+
+    // Convenience accessors
+    public static boolean debugEnabled() { return DEBUG_MODE.getAsBoolean(); }
+    public static boolean debugHudEnabled() { return DEBUG_HUD_ENABLED.getAsBoolean(); }
+    public static boolean debugLogEnabled() { return DEBUG_LOG_ENABLED.getAsBoolean(); }
+    public static boolean debugProjectileTrail() { return DEBUG_PROJECTILE_TRAIL.getAsBoolean(); }
 
     private static boolean validateItemName(final Object obj) {
         return obj instanceof String itemName && BuiltInRegistries.ITEM.containsKey(ResourceLocation.parse(itemName));

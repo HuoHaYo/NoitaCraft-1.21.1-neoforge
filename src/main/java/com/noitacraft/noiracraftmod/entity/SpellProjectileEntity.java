@@ -5,6 +5,8 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
+import com.noitacraft.noiracraftmod.debug.DebugSnapshots;
+import com.noitacraft.noiracraftmod.debug.DebugTracker;
 import com.noitacraft.noiracraftmod.spell.CastContext;
 import com.noitacraft.noiracraftmod.spell.SpellData;
 import com.noitacraft.noiracraftmod.spell.SpellModifierData;
@@ -90,6 +92,9 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
 
         Vec3 normalizedDir = direction.normalize();
         this.shoot(normalizedDir.x, normalizedDir.y, normalizedDir.z, speed, 0.0f);
+
+        // Debug: register projectile spawn
+        debugOnSpawn(direction, speed);
     }
 
     /**
@@ -223,6 +228,8 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         ticksAlive++;
         int maxLifetime = this.entityData.get(DATA_LIFETIME);
 
+        debugTickRecord();
+
         // Timer trigger countdown
         if (timerDelay > 0) {
             timerDelay--;
@@ -235,6 +242,7 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
 
         if (ticksAlive > maxLifetime) {
             fireDeathPayloads();
+            debugOnRemove("timeout age=" + ticksAlive);
             this.discard();
             return;
         }
@@ -321,6 +329,7 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
 
         // Fire DEATH payloads before projectile is discarded
         fireDeathPayloads();
+        debugOnRemove("hit_entity");
         this.discard();
     }
 
@@ -334,6 +343,7 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
                 placeMaterialBlock(materialBlockId, result);
             }
             fireDeathPayloads();
+            debugOnRemove("material_placed block=" + materialBlockId);
             this.discard();
             return;
         }
@@ -353,6 +363,7 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
 
         // Fire DEATH payloads before projectile is discarded
         fireDeathPayloads();
+        debugOnRemove("hit_block");
         this.discard();
     }
 
@@ -564,5 +575,50 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         if (tag.contains("CastHand")) {
             this.castHand = InteractionHand.valueOf(tag.getString("CastHand"));
         }
+    }
+
+    // ========== Debug hooks ==========
+
+    private int debugTickCounter = 0;
+    private static final int DEBUG_TICK_INTERVAL = 5;
+
+    private void debugOnSpawn(Vec3 direction, float speed) {
+        if (!com.noitacraft.noiracraftmod.Config.debugEnabled()) return;
+
+        String spellId = this.entityData.get(DATA_SPELL_ID);
+        String materialBlockId = this.entityData.get(DATA_MATERIAL_BLOCK_ID);
+
+        int hit = hasPayload() && payloads.containsKey(TriggerType.HIT) ? payloads.get(TriggerType.HIT).size() : 0;
+        int timer = hasPayload() && payloads.containsKey(TriggerType.TIMER) ? payloads.get(TriggerType.TIMER).size() : 0;
+        int death = hasPayload() && payloads.containsKey(TriggerType.DEATH) ? payloads.get(TriggerType.DEATH).size() : 0;
+
+        DebugTracker.getInstance().onProjectileSpawn(new DebugSnapshots.ProjectileSnapshot(
+            getUUID(), spellId, SpellType.PROJECTILE, level().getGameTime(),
+            position(), direction, speed,
+            new ArrayList<>(),
+            materialBlockId != null ? materialBlockId : "",
+            hit, timer, death,
+            new ArrayList<>()));
+    }
+
+    private void debugTickRecord() {
+        if (!com.noitacraft.noiracraftmod.Config.debugEnabled()) return;
+
+        debugTickCounter++;
+        if (debugTickCounter % DEBUG_TICK_INTERVAL != 0) return;
+
+        DebugTracker.getInstance().onProjectileEvent(getUUID(),
+            DebugSnapshots.ProjectileEvent.tick(level().getGameTime(), position(), getDeltaMovement()));
+
+        // Trail particles
+        if (com.noitacraft.noiracraftmod.Config.debugProjectileTrail() && level().isClientSide) {
+            level().addParticle(net.minecraft.core.particles.ParticleTypes.END_ROD,
+                getX(), getY(), getZ(), 0, 0, 0);
+        }
+    }
+
+    private void debugOnRemove(String reason) {
+        if (!com.noitacraft.noiracraftmod.Config.debugEnabled()) return;
+        DebugTracker.getInstance().onProjectileRemoved(getUUID(), reason);
     }
 }

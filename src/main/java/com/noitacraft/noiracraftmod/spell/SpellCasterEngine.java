@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
+import com.noitacraft.noiracraftmod.debug.DebugSnapshots;
+import com.noitacraft.noiracraftmod.debug.DebugTracker;
 import com.noitacraft.noiracraftmod.entity.SpellProjectileEntity;
 import com.noitacraft.noiracraftmod.spell.material.MaterialSpellData;
 import com.noitacraft.noiracraftmod.spell.material.MaterialSpellItem;
@@ -106,6 +108,9 @@ public class SpellCasterEngine {
 
         // Fire all loaded spells
         fireLoadedSpells(level, player, ctx, hand);
+
+        // Debug: record casting snapshot
+        recordDebugSnapshot(level, player, ctx, wandData, spells);
 
         return ctx.getResult();
     }
@@ -675,6 +680,88 @@ public class SpellCasterEngine {
         }
 
         return spells;
+    }
+
+    /**
+     * Record debug snapshot after a cast completes.
+     */
+    private static void recordDebugSnapshot(ServerLevel level, Player player, CastContext ctx,
+                                             WandData wandData, List<ItemStack> originalSpells) {
+        DebugTracker tracker = DebugTracker.getInstance();
+
+        // Build spell queue order from original spells (before draining)
+        List<String> spellOrder = new ArrayList<>();
+        List<DebugSnapshots.SpellSnapshot> spellDetails = new ArrayList<>();
+
+        for (int i = 0; i < originalSpells.size(); i++) {
+            ItemStack stack = originalSpells.get(i);
+            if (stack.getItem() instanceof SpellItem si) {
+                SpellData sd = si.getSpellData(stack);
+                spellOrder.add(sd.id());
+                boolean inLoaded = ctx.getLoadedSpells().stream()
+                    .anyMatch(ls -> ls.sourceStack == stack);
+                spellDetails.add(new DebugSnapshots.SpellSnapshot(
+                    i, sd.id(), sd.type(), sd.uses(), sd.maxUses(), sd.manaCost(),
+                    true, // wasRead — all spells in queue are read during cast
+                    ctx.getLoadedSpells().stream().anyMatch(ls -> ls.sourceStack == stack)
+                        || spellOrder.contains(sd.id()),
+                    inLoaded,
+                    sd.triggerCount(),
+                    0,
+                    sd.type() == SpellType.MODIFIER ? "modifier" :
+                    sd.type() == SpellType.MULTICAST ? "multicast x" + sd.spellCount() :
+                    sd.type() == SpellType.DIVIDE_BY ? "divide x" + sd.spellCount() :
+                    sd.type() == SpellType.TRIGGER_HIT ? "add HIT trigger" :
+                    sd.isTriggered() ? "triggered x" + sd.triggerCount() : ""
+                ));
+            }
+        }
+
+        // Build loaded spell IDs
+        List<String> loadedIds = new ArrayList<>();
+        for (var ls : ctx.getLoadedSpells()) {
+            loadedIds.add(ls.spellData.id());
+        }
+
+        // Build modifier snapshots
+        List<DebugSnapshots.ModifierSnapshot> modSnaps = new ArrayList<>();
+        for (var mod : ctx.getActiveModifiers()) {
+            modSnaps.add(DebugSnapshots.ModifierSnapshot.from(mod));
+        }
+
+        String resultStatus = ctx.getLoadedSpells().isEmpty()
+            ? (ctx.isManaDepletedBeforeProjectile() ? "MANA_DEPLETED" : "NO_PROJECTILES")
+            : "FIRED_" + ctx.getLoadedSpells().size();
+
+        DebugSnapshots.WandSnapshot snap = new DebugSnapshots.WandSnapshot(
+            level.getGameTime(),
+            System.currentTimeMillis(),
+            ctx.getRemainingCasts(),
+            wandData.spellsPerCast(),
+            ctx.getTotalManaCost(),
+            wandData.currentMana(),
+            wandData.manaMax(),
+            ctx.getTotalCastDelay(),
+            ctx.getTotalRechargeTime(),
+            ctx.getTotalSpread(),
+            wandData.shuffle(),
+            ctx.getDivideFactor(),
+            originalSpells.size(),
+            ctx.getLoadedSpells().size(),
+            ctx.getActiveModifiers().size(),
+            ctx.getPendingHitTrigger(),
+            ctx.getPendingTimerTrigger(),
+            ctx.getPendingDeathTrigger(),
+            ctx.isForceBreak(),
+            ctx.isManaDepletedBeforeProjectile(),
+            resultStatus,
+            spellOrder,
+            spellDetails,
+            modSnaps,
+            loadedIds
+        );
+
+        tracker.recordWandCast(snap);
     }
 
     /**
