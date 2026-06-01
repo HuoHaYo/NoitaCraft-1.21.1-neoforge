@@ -28,7 +28,9 @@ public record SpellData(
     // Trigger and shape info combined
     int triggerCount,      // Also used for shape ordinal when type is MULTICAST
     float damage,
-    float speed
+    float speed,
+    // Localisation key for the spell's in-game description (e.g. "$actiondesc_spark_bolt")
+    String description
 ) {
     // Flag bit positions
     public static final int FLAG_TRIGGERED = 1;
@@ -50,7 +52,8 @@ public record SpellData(
             Codec.INT.fieldOf("flags").forGetter(SpellData::flags),
             Codec.INT.fieldOf("triggerCount").forGetter(SpellData::triggerCount),
             Codec.FLOAT.fieldOf("damage").forGetter(SpellData::damage),
-            Codec.FLOAT.fieldOf("speed").forGetter(SpellData::speed)
+            Codec.FLOAT.fieldOf("speed").forGetter(SpellData::speed),
+            Codec.STRING.optionalFieldOf("description", "").forGetter(SpellData::description)
         ).apply(instance, SpellData::new)
     );
 
@@ -70,6 +73,7 @@ public record SpellData(
             buf.writeInt(data.triggerCount);
             buf.writeFloat(data.damage);
             buf.writeFloat(data.speed);
+            ByteBufCodecs.STRING_UTF8.encode(buf, data.description);
         },
         buf -> new SpellData(
             ByteBufCodecs.STRING_UTF8.decode(buf),
@@ -85,7 +89,8 @@ public record SpellData(
             buf.readInt(),
             buf.readInt(),
             buf.readFloat(),
-            buf.readFloat()
+            buf.readFloat(),
+            ByteBufCodecs.STRING_UTF8.decode(buf)
         )
     );
 
@@ -104,12 +109,12 @@ public record SpellData(
 
     public SpellData withUses(int newUses) {
         return new SpellData(id, type, manaCost, castDelay, rechargeTime, newUses, maxUses, spread,
-            spellCount, isUnlimited, flags, triggerCount, damage, speed);
+            spellCount, isUnlimited, flags, triggerCount, damage, speed, description);
     }
 
     public SpellData withMaxUses(int newMaxUses) {
         return new SpellData(id, type, manaCost, castDelay, rechargeTime, uses, newMaxUses, spread,
-            spellCount, isUnlimited, flags, triggerCount, damage, speed);
+            spellCount, isUnlimited, flags, triggerCount, damage, speed, description);
     }
 
     public boolean hasUses() {
@@ -140,6 +145,7 @@ public record SpellData(
         private int triggerCount = 0;
         private float damage = 0.0f;
         private float speed = 1.0f;
+        private String description = "";
 
         public Builder(String id, SpellType type) {
             this.id = id;
@@ -226,6 +232,11 @@ public record SpellData(
             return this;
         }
 
+        public Builder description(String description) {
+            this.description = description != null ? description : "";
+            return this;
+        }
+
         public Builder alwaysCast(boolean isAlwaysCast) {
             if (isAlwaysCast) {
                 this.flags |= FLAG_ALWAYS_CAST;
@@ -237,7 +248,7 @@ public record SpellData(
 
         public SpellData build() {
             return new SpellData(id, type, manaCost, castDelay, rechargeTime, uses, maxUses,
-                spread, spellCount, isUnlimited, flags, triggerCount, damage, speed);
+                spread, spellCount, isUnlimited, flags, triggerCount, damage, speed, description);
         }
     }
 }

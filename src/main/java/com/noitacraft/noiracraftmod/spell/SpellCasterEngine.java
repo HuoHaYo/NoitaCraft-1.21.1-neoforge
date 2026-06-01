@@ -642,38 +642,44 @@ public class SpellCasterEngine {
         ctx.markAsCasted(lambdaStack);
     }
 
-    /** Get the first non-empty ItemStack from inventory at or after startIndex. */
-    private static ItemStack getInventorySpell(WandSpellInventory inv, int startIndex) {
+    /**
+     * Get the first non-empty ItemStack from inventory at or after startIndex,
+     * skipping {@code self} (the lambda spell itself) to prevent self-copy recursion.
+     */
+    private static ItemStack getInventorySpell(WandSpellInventory inv, int startIndex, ItemStack self) {
         for (int i = startIndex; i < inv.size(); i++) {
             ItemStack s = inv.getStack(i);
-            if (!s.isEmpty() && s.getItem() instanceof SpellItem) return s;
+            if (!s.isEmpty() && s.getItem() instanceof SpellItem && s != self) return s;
         }
         return ItemStack.EMPTY;
     }
 
-    /** Get the last non-empty ItemStack from inventory. */
-    private static ItemStack getLastInventorySpell(WandSpellInventory inv) {
+    /**
+     * Get the last non-empty ItemStack from inventory,
+     * skipping {@code self} (the lambda spell itself).
+     */
+    private static ItemStack getLastInventorySpell(WandSpellInventory inv, ItemStack self) {
         for (int i = inv.size() - 1; i >= 0; i--) {
             ItemStack s = inv.getStack(i);
-            if (!s.isEmpty() && s.getItem() instanceof SpellItem) return s;
+            if (!s.isEmpty() && s.getItem() instanceof SpellItem && s != self) return s;
         }
         return ItemStack.EMPTY;
     }
 
-    /** Copy the first spell from inventory (ALPHA). */
+    /** Copy the first spell from inventory (ALPHA), skipping self. */
     private static void copySingleFromInventory(CastContext ctx, ItemStack lambdaStack,
                                                   WandSpellInventory inv, int startIndex,
                                                   boolean ignoreEffects) {
-        ItemStack target = getInventorySpell(inv, startIndex);
+        ItemStack target = getInventorySpell(inv, startIndex, lambdaStack);
         if (!target.isEmpty()) {
             processCopiedSpell(ctx, lambdaStack, target, ignoreEffects);
         }
     }
 
-    /** Copy the last spell from inventory (GAMMA). */
+    /** Copy the last spell from inventory (GAMMA), skipping self. */
     private static void copyLastFromInventory(CastContext ctx, ItemStack lambdaStack,
                                                WandSpellInventory inv, boolean ignoreEffects) {
-        ItemStack target = getLastInventorySpell(inv);
+        ItemStack target = getLastInventorySpell(inv, lambdaStack);
         if (!target.isEmpty()) {
             processCopiedSpell(ctx, lambdaStack, target, ignoreEffects);
         }
@@ -704,13 +710,13 @@ public class SpellCasterEngine {
         }
     }
 
-    /** Copy all spells of a specific type from inventory (MU/PHI/SIGMA). */
+    /** Copy all spells of a specific type from inventory (MU/PHI/SIGMA), skipping self. */
     private static void copyAllOfType(CastContext ctx, ItemStack lambdaStack,
                                        WandSpellInventory inv, SpellType filterType,
                                        boolean ignoreEffects) {
         for (int i = 0; i < inv.size(); i++) {
             ItemStack target = inv.getStack(i);
-            if (target.isEmpty()) continue;
+            if (target.isEmpty() || target == lambdaStack) continue;
             if (!(target.getItem() instanceof SpellItem si)) continue;
             SpellData sd = si.getSpellData(target);
             if (sd.type() != filterType) continue;

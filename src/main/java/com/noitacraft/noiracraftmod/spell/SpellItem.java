@@ -28,6 +28,14 @@ public class SpellItem extends Item {
         tooltipComponents.add(Component.literal(""));
         tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.info").withStyle(ChatFormatting.GOLD));
 
+        // Description (from JSON "description" field, translation key like "$actiondesc_xxx")
+        String descKey = data.description();
+        if (!descKey.isEmpty()) {
+            // Strip leading "$" if present — the JSON "$" prefix marks a translation key
+            String key = descKey.startsWith("$") ? descKey.substring(1) : descKey;
+            tooltipComponents.add(Component.translatable(key).withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+        }
+
         tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.type", formatType(data.type()))
                 .withStyle(ChatFormatting.AQUA));
         tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.mana_cost", data.manaCost())

@@ -154,7 +154,8 @@ public class SpellDefinition {
                 .triggerCount(triggerCount)
                 .damage(damage)
                 .speed(speed)
-                .alwaysCast(isAlwaysCast);
+                .alwaysCast(isAlwaysCast)
+                .description(description);
 
         // shapeType() overwrites triggerCount with ShapeType.ordinal() — only call for MULTICAST
         if (type == SpellType.MULTICAST) {

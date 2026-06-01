@@ -28,17 +28,20 @@
   - ✅ SpellType.TRIGGER_DEATH 类型：死亡触发标记
   - ✅ SpellProjectileEntity.tick()/discard: 过期时触发 DEATH 载荷
   - [ ] BLACK_HOLE_DEATH_TRIGGER 等 JSON 需更新
-- [ ] **1.1.4 Lambda/希腊字母法术** — 法术复制/调用其他法术
-  - ALPHA: 施放法杖中第一个法术
-  - GAMMA: 施放法杖中最后一个法术
-  - TAU: 施放法杖中倒数第二个法术
-  - OMEGA: 施放法杖中所有法术
-  - MU: 施放法杖中所有 MODIFIER 类法术
-  - PHI: 在前一个投射物位置施放下一个法术
-  - SIGMA: 在前一个投射物位置施放所有法术
-  - ZETA: 随机施放法杖中一个法术
-- [ ] **1.1.5 除法法术 (Divide By)** — 复制法术多次执行
-  - DIVIDE_2/3/5/10: 将后续法术复制 N 次（扣除法力 N 次，消耗使用次数 N 次）
+- [x] **1.1.4 Lambda/希腊字母法术** — 法术复制/调用其他法术 ✅
+  - ✅ SpellType.LAMBDA 类型 + processLambdaSpell() 拷贝引擎
+  - ✅ ALPHA/GAMMA: 复制魔杖首/尾法术
+  - ✅ TAU: 复制队列中后2个法术
+  - ✅ OMEGA: 复制魔杖全部法术(跳过自身和魔杖刷新)
+  - ✅ MU/PHI/SIGMA: 按类型筛选复制(修正/投射物/静态投射物，无视延迟/充能/法力)
+  - ✅ ZETA: 随机复制另一魔杖中某个法术
+- [x] **1.1.5 除法法术 (Divide By)** — 复制法术多次执行 ✅
+  - ✅ DIVIDE_2/3/4/10: 将后续法术复制 N 次（法力仅扣一次，使用次数仅扣一次）
+- [ ] **1.1.6 法术描述系统** — 为所有法术添加游戏内描述
+  - 在 SpellData 中添加 description 字段（翻译键）
+  - 在 SpellItem 工具提示中显示描述文本
+  - 为 noitacraft_spells.json 中所有法术添加有意义的 description
+  - 为 en_us.json / zh_cn.json 添加对应的 actiondesc_* 翻译
 
 ### 1.2 静态投射物 (Static Projectile) — 原地施放
 **Noita 原作**: 在玩家位置施放投射物（不发射），常与触发性投射物配合

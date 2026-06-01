@@ -114,7 +114,7 @@
   "action_tau": "陶",
   "actiondesc_tau": "复制它后面两个法术的复制品",
   "action_omega": "欧米伽",
-  "actiondesc_omega": "复制当前魔杖中所有法术的复制品，跳过它自己和"魔杖刷新"法术",
+  "actiondesc_omega": "复制当前魔杖中所有法术的复制品，跳过它自己和「魔杖刷新」法术",
   "action_mu": "缪",
   "actiondesc_mu": "复制当前魔杖中所有修正法术的复制品，无视它们对延迟、充能与法力的影响",
   "action_phi": "斐",

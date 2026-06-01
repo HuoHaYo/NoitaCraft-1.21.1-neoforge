@@ -347,10 +347,14 @@ public class CastContext {
     }
 
     /**
-     * Mark a spell as cast (for recall)
+     * Mark a spell as cast (for recall).
+     * <p>In copy mode (Lambda spells), the copied spell is discarded after loading
+     * and should NOT enter the recall pool — only the Lambda spell itself does.</p>
      */
     public void markAsCasted(ItemStack stack) {
-        castedSpells.add(stack);
+        if (!copyMode) {
+            castedSpells.add(stack);
+        }
     }
 
     /**
@@ -470,7 +474,7 @@ public class CastContext {
     public void loadProjectile(ItemStack stack, SpellData data, int triggerCount) {
         LoadedSpell loaded = new LoadedSpell(stack, data, getActiveModifiers(), triggerCount);
         loadedSpells.add(loaded);
-        castedSpells.add(stack);
+        if (!copyMode) castedSpells.add(stack);
         consumeModifiers();
     }
 
@@ -481,7 +485,7 @@ public class CastContext {
     public void loadProjectileNoConsume(ItemStack stack, SpellData data, int triggerCount) {
         LoadedSpell loaded = new LoadedSpell(stack, data, getActiveModifiers(), triggerCount);
         loadedSpells.add(loaded);
-        castedSpells.add(stack);
+        if (!copyMode) castedSpells.add(stack);
     }
 
     /**
@@ -493,7 +497,7 @@ public class CastContext {
                                           Map<TriggerType, List<LoadedSpell>> payloads) {
         LoadedSpell loaded = new LoadedSpell(stack, data, getActiveModifiers(), 0, payloads);
         loadedSpells.add(loaded);
-        castedSpells.add(stack);
+        if (!copyMode) castedSpells.add(stack);
         consumeModifiers();
     }
 
@@ -505,7 +509,7 @@ public class CastContext {
                                                     Map<TriggerType, List<LoadedSpell>> payloads) {
         LoadedSpell loaded = new LoadedSpell(stack, data, getActiveModifiers(), 0, payloads);
         loadedSpells.add(loaded);
-        castedSpells.add(stack);
+        if (!copyMode) castedSpells.add(stack);
     }
 
     /**
