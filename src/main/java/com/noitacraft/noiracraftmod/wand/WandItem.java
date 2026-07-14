@@ -43,7 +43,7 @@ public class WandItem extends Item {
 
         if (!wandData.canCast(0)) {
             if (!level.isClientSide) {
-                if (wandData.currentCastDelay() > 0) {
+                if (wandData.currentCastDelay() > 0 || wandData.currentRechargeTime() > 0) {
                     player.sendSystemMessage(Component.translatable("message.noitacraft.wand.cooldown").withStyle(ChatFormatting.YELLOW));
                 } else {
                     player.sendSystemMessage(Component.translatable("message.noitacraft.wand.no_mana").withStyle(ChatFormatting.RED));

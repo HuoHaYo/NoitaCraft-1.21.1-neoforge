@@ -8,8 +8,6 @@ import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -33,20 +31,14 @@ public class ModSpells {
                 return;
             }
 
-            InputStreamReader reader = new InputStreamReader(is, StandardCharsets.UTF_8);
-            com.google.gson.JsonParser parser = new com.google.gson.JsonParser();
-            com.google.gson.JsonObject root = parser.parse(reader).getAsJsonObject();
-            com.google.gson.JsonArray spells = root.getAsJsonArray("spells");
-
-            for (com.google.gson.JsonElement elem : spells) {
-                com.google.gson.JsonObject spellJson = elem.getAsJsonObject();
-                SpellDefinition definition = SpellDefinition.fromJson(spellJson);
+            for (SpellDefinition definition : SpellDefinition.loadFromJson(is)) {
                 registerSpell(definition);
             }
 
             NoitaCraft.LOGGER.info("Loaded {} spells from JSON", SPELLS_BY_ID.size());
         } catch (Exception e) {
             NoitaCraft.LOGGER.error("Failed to load spells from JSON", e);
+            throw new IllegalStateException("Cannot register invalid spell definitions", e);
         }
     }
 
@@ -54,7 +46,7 @@ public class ModSpells {
         String id = definition.getId().toLowerCase();
 
         if (SPELLS_BY_ID.containsKey(id)) {
-            return;
+            throw new IllegalStateException("Duplicate spell registration: " + definition.getId());
         }
 
         DeferredItem<SpellItem> spellItem;

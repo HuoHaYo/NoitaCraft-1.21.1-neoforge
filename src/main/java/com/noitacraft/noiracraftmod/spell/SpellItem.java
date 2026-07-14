@@ -53,14 +53,18 @@ public class SpellItem extends Item {
             tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.spread", String.format("%.1f", data.spread()))
                     .withStyle(ChatFormatting.LIGHT_PURPLE));
         }
-        if (data.spellCount() > 1) {
-            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.spells", data.spellCount())
+        int displayedCount = switch (data.type()) {
+            case PROJECTILE, STATIC_PROJECTILE, MATERIAL -> data.projectileCount();
+            default -> data.spellCount();
+        };
+        if (displayedCount > 1) {
+            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.spells", displayedCount)
                     .withStyle(ChatFormatting.GREEN));
         }
 
         // Trigger info
-        if (data.isTriggered() || data.triggerCount() > 0) {
-            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.trigger", data.triggerCount())
+        if (data.isTriggered()) {
+            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.trigger", data.builtinTriggerCount())
                     .withStyle(ChatFormatting.GOLD));
         }
 
@@ -119,21 +123,21 @@ public class SpellItem extends Item {
         SpellData fresh = spellDataSupplier.get();
 
         if (persisted != null) {
-            // Preserve dynamic runtime state (uses, maxUses) from persisted data,
-            // but regenerate static definition fields (shape, type, mana cost, etc.)
-            // from the supplier. This ensures code changes to spell definitions
-            // propagate to existing items without losing usage counts.
-            if (persisted.uses() != fresh.uses() || persisted.maxUses() != fresh.maxUses()) {
-                SpellData merged = fresh.withUses(persisted.uses());
-                if (persisted.maxUses() > fresh.maxUses()) {
-                    merged = merged.withMaxUses(persisted.maxUses());
-                }
-                stack.set(type, merged);
-                return merged;
+            // Static definition data always comes from the current supplier. Only
+            // runtime use counters survive a data-pack/code update. The previous
+            // implementation compared the counters first and therefore returned a
+            // completely stale persisted definition whenever the counters happened
+            // to match.
+            int runtimeUses = persisted.isUnlimited() && !fresh.isUnlimited()
+                ? fresh.uses() : persisted.uses();
+            SpellData merged = fresh.withUses(runtimeUses);
+            if (!fresh.isUnlimited() && persisted.maxUses() > fresh.maxUses()) {
+                merged = merged.withMaxUses(persisted.maxUses());
             }
-            // Static fields match fresh definition — return persisted as-is
-            // without overwriting the component.
-            return persisted;
+            if (!merged.equals(persisted)) {
+                stack.set(type, merged);
+            }
+            return merged;
         }
 
         stack.set(type, fresh);

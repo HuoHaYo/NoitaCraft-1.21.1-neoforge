@@ -73,6 +73,9 @@ public class SpellModifierData {
      * Create a copy with one less remaining application
      */
     public SpellModifierData consume() {
+        if (isAlwaysCast) {
+            return this;
+        }
         if (remainingApplications <= 1) {
             return null; // Modifier is fully consumed
         }
@@ -135,7 +138,8 @@ public class SpellModifierData {
             return new SpellModifierData(id, manaCostModifier, spreadModifier,
                     castDelayModifier, rechargeTimeModifier, damageModifier, speedModifier,
                     projectileCountModifier, isLight, isHoming, homingStrength,
-                    isCritical, criticalChance, explosionRadius, remainingApplications, isAlwaysCast);
+                    isCritical, criticalChance, explosionRadius,
+                    Math.max(1, remainingApplications), isAlwaysCast);
         }
     }
 }

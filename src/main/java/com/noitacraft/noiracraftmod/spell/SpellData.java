@@ -9,8 +9,8 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 
 /**
- * Simplified SpellData for Codec compatibility (max 16 fields).
- * Additional fields are stored in SpellExtraData.
+ * Common card data kept within RecordCodecBuilder's sixteen-field limit.
+ * Explicit execution semantics are grouped in {@link SpellExecutionData}.
  */
 public record SpellData(
     String id,
@@ -30,7 +30,9 @@ public record SpellData(
     float damage,
     float speed,
     // Localisation key for the spell's in-game description (e.g. "$actiondesc_spark_bolt")
-    String description
+    String description,
+    // Explicit execution semantics and data-driven projectile/modifier effects
+    SpellExecutionData execution
 ) {
     // Flag bit positions
     public static final int FLAG_TRIGGERED = 1;
@@ -53,7 +55,9 @@ public record SpellData(
             Codec.INT.fieldOf("triggerCount").forGetter(SpellData::triggerCount),
             Codec.FLOAT.fieldOf("damage").forGetter(SpellData::damage),
             Codec.FLOAT.fieldOf("speed").forGetter(SpellData::speed),
-            Codec.STRING.optionalFieldOf("description", "").forGetter(SpellData::description)
+            Codec.STRING.optionalFieldOf("description", "").forGetter(SpellData::description),
+            SpellExecutionData.codec().optionalFieldOf("execution", SpellExecutionData.DEFAULT)
+                .forGetter(SpellData::execution)
         ).apply(instance, SpellData::new)
     );
 
@@ -74,6 +78,7 @@ public record SpellData(
             buf.writeFloat(data.damage);
             buf.writeFloat(data.speed);
             ByteBufCodecs.STRING_UTF8.encode(buf, data.description);
+            SpellExecutionData.streamCodec().encode(buf, data.execution);
         },
         buf -> new SpellData(
             ByteBufCodecs.STRING_UTF8.decode(buf),
@@ -90,17 +95,26 @@ public record SpellData(
             buf.readInt(),
             buf.readFloat(),
             buf.readFloat(),
-            ByteBufCodecs.STRING_UTF8.decode(buf)
+            ByteBufCodecs.STRING_UTF8.decode(buf),
+            SpellExecutionData.streamCodec().decode(buf)
         )
     );
 
+    public SpellData {
+        execution = execution == null ? SpellExecutionData.DEFAULT : execution;
+        description = description == null ? "" : description;
+    }
+
     // Convenience getters for flags
-    public boolean isTriggered() { return (flags & FLAG_TRIGGERED) != 0; }
+    public boolean isTriggered() { return (flags & FLAG_TRIGGERED) != 0 || execution.hasTrigger(); }
     public boolean isExhaustive() { return (flags & FLAG_EXHAUSTIVE) != 0; }
     public boolean isAlwaysCast() { return (flags & FLAG_ALWAYS_CAST) != 0; }
 
     // Shape type from triggerCount (used for MULTICAST)
     public ShapeType shapeType() {
+        if (execution.shape() != ShapeType.NONE) {
+            return execution.shape();
+        }
         if (triggerCount >= 0 && triggerCount < ShapeType.values().length) {
             return ShapeType.values()[triggerCount];
         }
@@ -109,12 +123,34 @@ public record SpellData(
 
     public SpellData withUses(int newUses) {
         return new SpellData(id, type, manaCost, castDelay, rechargeTime, newUses, maxUses, spread,
-            spellCount, isUnlimited, flags, triggerCount, damage, speed, description);
+            spellCount, isUnlimited, flags, triggerCount, damage, speed, description, execution);
     }
 
     public SpellData withMaxUses(int newMaxUses) {
         return new SpellData(id, type, manaCost, castDelay, rechargeTime, uses, newMaxUses, spread,
-            spellCount, isUnlimited, flags, triggerCount, damage, speed, description);
+            spellCount, isUnlimited, flags, triggerCount, damage, speed, description, execution);
+    }
+
+    /** Trigger type carried by this projectile, without overloading multicast shape data. */
+    public com.noitacraft.noiracraftmod.spell.other.TriggerType builtinTriggerType() {
+        if (execution.hasTrigger()) {
+            return execution.triggerType();
+        }
+        return (flags & FLAG_TRIGGERED) != 0
+            ? com.noitacraft.noiracraftmod.spell.other.TriggerType.HIT
+            : com.noitacraft.noiracraftmod.spell.other.TriggerType.NONE;
+    }
+
+    public int builtinTriggerCount() {
+        if (execution.hasTrigger()) {
+            return execution.triggerCount();
+        }
+        return (flags & FLAG_TRIGGERED) != 0 ? Math.max(0, triggerCount) : 0;
+    }
+
+    /** Number of physical projectiles produced by one projectile card. */
+    public int projectileCount() {
+        return Math.max(1, execution.projectileCount());
     }
 
     public boolean hasUses() {
@@ -146,6 +182,7 @@ public record SpellData(
         private float damage = 0.0f;
         private float speed = 1.0f;
         private String description = "";
+        private SpellExecutionData execution = SpellExecutionData.DEFAULT;
 
         public Builder(String id, SpellType type) {
             this.id = id;
@@ -193,6 +230,7 @@ public record SpellData(
 
         public Builder shapeType(ShapeType shapeType) {
             this.triggerCount = shapeType.ordinal();
+            this.execution = this.execution.withShape(shapeType);
             return this;
         }
 
@@ -210,6 +248,8 @@ public record SpellData(
                 this.flags |= FLAG_TRIGGERED;
             } else {
                 this.flags &= ~FLAG_TRIGGERED;
+                this.execution = this.execution.withTrigger(
+                    com.noitacraft.noiracraftmod.spell.other.TriggerType.NONE, 0);
             }
             return this;
         }
@@ -218,6 +258,20 @@ public record SpellData(
             this.triggerCount = triggerCount;
             if (triggerCount > 0) {
                 this.flags |= FLAG_TRIGGERED;
+                this.execution = this.execution.withTrigger(
+                    com.noitacraft.noiracraftmod.spell.other.TriggerType.HIT, triggerCount);
+            }
+            return this;
+        }
+
+        public Builder execution(SpellExecutionData execution) {
+            this.execution = execution == null ? SpellExecutionData.DEFAULT : execution;
+            if (this.execution.hasTrigger()) {
+                this.flags |= FLAG_TRIGGERED;
+                this.triggerCount = this.execution.triggerCount();
+            }
+            if (type == SpellType.MULTICAST && this.execution.shape() != ShapeType.NONE) {
+                this.triggerCount = this.execution.shape().ordinal();
             }
             return this;
         }
@@ -248,7 +302,8 @@ public record SpellData(
 
         public SpellData build() {
             return new SpellData(id, type, manaCost, castDelay, rechargeTime, uses, maxUses,
-                spread, spellCount, isUnlimited, flags, triggerCount, damage, speed, description);
+                spread, spellCount, isUnlimited, flags, triggerCount, damage, speed, description,
+                execution);
         }
     }
 }

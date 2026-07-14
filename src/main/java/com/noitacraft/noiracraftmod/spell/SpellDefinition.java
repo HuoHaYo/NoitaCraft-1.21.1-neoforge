@@ -5,12 +5,16 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.noitacraft.noiracraftmod.spell.multicast.ShapeType;
+import com.noitacraft.noiracraftmod.spell.other.TriggerType;
 
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 public class SpellDefinition {
     private final String id;
@@ -30,20 +34,11 @@ public class SpellDefinition {
     private final List<Float> spawnProbabilities;
     private final boolean neverUnlimited;
     private final String spawnRequiresFlag;
-    private final ShapeType shapeType;
     private final boolean isExhaustive;
-    // New fields for trigger support
-    private final boolean isTriggered;
-    private final int triggerCount;
     private final float damage;
     private final float speed;
-    private final float explosionRadius;
     private final boolean isAlwaysCast;
-    // Modifier fields
-    private final float manaCostModifier;
-    private final float damageMultiplier;
-    private final float speedMultiplier;
-    private final int modifierApplications;
+    private final SpellExecutionData execution;
     // Material spell fields
     private final String blockId;
     private final boolean isFluid;
@@ -54,11 +49,8 @@ public class SpellDefinition {
                           int maxUses, float spread, int spellCount, boolean isUnlimited,
                           int price, List<String> spawnLevels, List<Float> spawnProbabilities,
                           boolean neverUnlimited, String spawnRequiresFlag,
-                          ShapeType shapeType, boolean isExhaustive,
-                          boolean isTriggered, int triggerCount, float damage, float speed,
-                          float explosionRadius, boolean isAlwaysCast,
-                          float manaCostModifier, float damageMultiplier, float speedMultiplier,
-                          int modifierApplications,
+                          boolean isExhaustive, float damage, float speed,
+                          boolean isAlwaysCast, SpellExecutionData execution,
                           String blockId, boolean isFluid, int tintColor) {
         this.id = id;
         this.name = name;
@@ -77,18 +69,11 @@ public class SpellDefinition {
         this.spawnProbabilities = spawnProbabilities;
         this.neverUnlimited = neverUnlimited;
         this.spawnRequiresFlag = spawnRequiresFlag;
-        this.shapeType = shapeType;
         this.isExhaustive = isExhaustive;
-        this.isTriggered = isTriggered;
-        this.triggerCount = triggerCount;
         this.damage = damage;
         this.speed = speed;
-        this.explosionRadius = explosionRadius;
         this.isAlwaysCast = isAlwaysCast;
-        this.manaCostModifier = manaCostModifier;
-        this.damageMultiplier = damageMultiplier;
-        this.speedMultiplier = speedMultiplier;
-        this.modifierApplications = modifierApplications;
+        this.execution = execution == null ? SpellExecutionData.DEFAULT : execution;
         this.blockId = blockId;
         this.isFluid = isFluid;
         this.tintColor = tintColor;
@@ -102,9 +87,8 @@ public class SpellDefinition {
                           boolean neverUnlimited, String spawnRequiresFlag) {
         this(id, name, description, texture, type, manaCost, castDelay, rechargeTime,
              maxUses, spread, spellCount, isUnlimited, price, spawnLevels, spawnProbabilities,
-             neverUnlimited, spawnRequiresFlag, ShapeType.NONE, false,
-             false, 0, 0.0f, 1.0f, 0.0f, false,
-             0.0f, 1.0f, 1.0f, 1,
+             neverUnlimited, spawnRequiresFlag, false,
+             0.0f, 1.0f, false, SpellExecutionData.DEFAULT,
              "", false, 0xFFFFFFFF);
     }
 
@@ -126,18 +110,20 @@ public class SpellDefinition {
     public List<Float> getSpawnProbabilities() { return spawnProbabilities; }
     public boolean isNeverUnlimited() { return neverUnlimited; }
     public String getSpawnRequiresFlag() { return spawnRequiresFlag; }
-    public ShapeType getShapeType() { return shapeType; }
+    public ShapeType getShapeType() { return execution.shape(); }
     public boolean isExhaustive() { return isExhaustive; }
-    public boolean isTriggered() { return isTriggered; }
-    public int getTriggerCount() { return triggerCount; }
+    public boolean isTriggered() { return execution.hasTrigger(); }
+    public int getTriggerCount() { return execution.triggerCount(); }
+    public TriggerType getTriggerType() { return execution.triggerType(); }
     public float getDamage() { return damage; }
     public float getSpeed() { return speed; }
-    public float getExplosionRadius() { return explosionRadius; }
+    public float getExplosionRadius() { return execution.explosionRadius(); }
     public boolean isAlwaysCast() { return isAlwaysCast; }
-    public float getManaCostModifier() { return manaCostModifier; }
-    public float getDamageMultiplier() { return damageMultiplier; }
-    public float getSpeedMultiplier() { return speedMultiplier; }
-    public int getModifierApplications() { return modifierApplications; }
+    public float getManaCostModifier() { return execution.manaCostModifier(); }
+    public float getDamageMultiplier() { return execution.damageMultiplier(); }
+    public float getSpeedMultiplier() { return execution.speedMultiplier(); }
+    public int getModifierApplications() { return execution.modifierApplications(); }
+    public SpellExecutionData getExecution() { return execution; }
     public String getBlockId() { return blockId; }
     public boolean isFluid() { return isFluid; }
     public int getTintColor() { return tintColor; }
@@ -150,17 +136,11 @@ public class SpellDefinition {
                 .spread(spread)
                 .spellCount(spellCount)
                 .exhaustive(isExhaustive)
-                .triggered(isTriggered)
-                .triggerCount(triggerCount)
                 .damage(damage)
                 .speed(speed)
                 .alwaysCast(isAlwaysCast)
+                .execution(execution)
                 .description(description);
-
-        // shapeType() overwrites triggerCount with ShapeType.ordinal() — only call for MULTICAST
-        if (type == SpellType.MULTICAST) {
-            builder.shapeType(shapeType);
-        }
 
         if (isUnlimited && !neverUnlimited) {
             builder.unlimited();
@@ -250,9 +230,34 @@ public class SpellDefinition {
             isExhaustive = true;
         }
 
-        // New trigger fields
+        // Explicit trigger fields. Legacy definitions are inferred by ID once at load
+        // time, so the casting engine itself never needs to guess from spellCount.
         boolean isTriggered = json.has("is_triggered") && json.get("is_triggered").getAsBoolean();
         int triggerCount = json.has("trigger_count") ? json.get("trigger_count").getAsInt() : 0;
+        TriggerType triggerType = TriggerType.NONE;
+        if (json.has("trigger_type")) {
+            triggerType = TriggerType.valueOf(json.get("trigger_type").getAsString().toUpperCase());
+        } else if (isTriggered) {
+            triggerType = TriggerType.HIT;
+        } else if (type == SpellType.PROJECTILE || type == SpellType.STATIC_PROJECTILE
+                || type == SpellType.MATERIAL) {
+            String upperId = id.toUpperCase();
+            if (upperId.contains("DEATH_TRIGGER")) {
+                triggerType = TriggerType.DEATH;
+            } else if (upperId.contains("TIMER")) {
+                triggerType = TriggerType.TIMER;
+            } else if (upperId.contains("TRIGGER")) {
+                triggerType = TriggerType.HIT;
+            }
+        }
+        if (triggerType != TriggerType.NONE && triggerCount <= 0) {
+            triggerCount = 1;
+        }
+
+        int projectileCount = json.has("projectile_count")
+            ? json.get("projectile_count").getAsInt()
+            : ((type == SpellType.PROJECTILE || type == SpellType.STATIC_PROJECTILE
+                || type == SpellType.MATERIAL) ? Math.max(1, spellCount) : 1);
         float damage = json.has("damage") ? json.get("damage").getAsFloat() : 0.0f;
         float speed = json.has("speed") ? json.get("speed").getAsFloat() : 1.0f;
         float explosionRadius = json.has("explosion_radius") ? json.get("explosion_radius").getAsFloat() : 0.0f;
@@ -262,7 +267,23 @@ public class SpellDefinition {
         float manaCostModifier = json.has("mana_cost_modifier") ? json.get("mana_cost_modifier").getAsFloat() : 0.0f;
         float damageMultiplier = json.has("damage_multiplier") ? json.get("damage_multiplier").getAsFloat() : 1.0f;
         float speedMultiplier = json.has("speed_multiplier") ? json.get("speed_multiplier").getAsFloat() : 1.0f;
+        float projectileCountMultiplier = json.has("projectile_count_multiplier")
+            ? json.get("projectile_count_multiplier").getAsFloat() : 1.0f;
         int modifierApplications = json.has("modifier_applications") ? json.get("modifier_applications").getAsInt() : 1;
+        boolean light = json.has("light") && json.get("light").getAsBoolean();
+        float homingStrength = json.has("homing_strength") ? json.get("homing_strength").getAsFloat() : 0.0f;
+        if (json.has("homing") && json.get("homing").getAsBoolean() && homingStrength <= 0.0f) {
+            homingStrength = 0.5f;
+        }
+        float criticalChance = json.has("critical_chance") ? json.get("critical_chance").getAsFloat() : 0.0f;
+        int timerDelayTicks = json.has("timer_delay_ticks") ? json.get("timer_delay_ticks").getAsInt() : 60;
+
+        SpellExecutionData execution = new SpellExecutionData(
+            shapeType, triggerType, triggerCount, projectileCount,
+            manaCostModifier, damageMultiplier, speedMultiplier, projectileCountMultiplier,
+            modifierApplications, explosionRadius, light, homingStrength, criticalChance,
+            timerDelayTicks
+        );
 
         // Material spell fields
         String blockId = json.has("block_id") ? json.get("block_id").getAsString() : "";
@@ -272,9 +293,8 @@ public class SpellDefinition {
         return new SpellDefinition(id, name, description, texture, type, manaCost, castDelay,
                 rechargeTime, maxUses, spread, spellCount, isUnlimited, price,
                 spawnLevels, spawnProbabilities, neverUnlimited, spawnRequiresFlag,
-                shapeType, isExhaustive, isTriggered, triggerCount, damage, speed,
-                explosionRadius, isAlwaysCast, manaCostModifier, damageMultiplier,
-                speedMultiplier, modifierApplications, blockId, isFluid, tintColor);
+                isExhaustive, damage, speed, isAlwaysCast, execution,
+                blockId, isFluid, tintColor);
     }
 
     public JsonObject toJson() {
@@ -296,17 +316,21 @@ public class SpellDefinition {
         if (spawnRequiresFlag != null) {
             json.addProperty("spawn_requires_flag", spawnRequiresFlag);
         }
-        if (shapeType != ShapeType.NONE) {
-            json.addProperty("shape_type", shapeType.name());
+        if (execution.shape() != ShapeType.NONE) {
+            json.addProperty("shape_type", execution.shape().name());
         }
         if (isExhaustive) {
             json.addProperty("is_exhaustive", true);
         }
-        if (isTriggered) {
+        if (execution.hasTrigger()) {
             json.addProperty("is_triggered", true);
+            json.addProperty("trigger_type", execution.triggerType().name());
         }
-        if (triggerCount > 0) {
-            json.addProperty("trigger_count", triggerCount);
+        if (execution.triggerCount() > 0) {
+            json.addProperty("trigger_count", execution.triggerCount());
+        }
+        if (execution.projectileCount() != 1) {
+            json.addProperty("projectile_count", execution.projectileCount());
         }
         if (damage != 0.0f) {
             json.addProperty("damage", damage);
@@ -314,11 +338,38 @@ public class SpellDefinition {
         if (speed != 1.0f) {
             json.addProperty("speed", speed);
         }
-        if (explosionRadius != 0.0f) {
-            json.addProperty("explosion_radius", explosionRadius);
+        if (execution.explosionRadius() != 0.0f) {
+            json.addProperty("explosion_radius", execution.explosionRadius());
         }
         if (isAlwaysCast) {
             json.addProperty("always_cast", true);
+        }
+        if (execution.manaCostModifier() != 0.0f) {
+            json.addProperty("mana_cost_modifier", execution.manaCostModifier());
+        }
+        if (execution.damageMultiplier() != 1.0f) {
+            json.addProperty("damage_multiplier", execution.damageMultiplier());
+        }
+        if (execution.speedMultiplier() != 1.0f) {
+            json.addProperty("speed_multiplier", execution.speedMultiplier());
+        }
+        if (execution.projectileCountMultiplier() != 1.0f) {
+            json.addProperty("projectile_count_multiplier", execution.projectileCountMultiplier());
+        }
+        if (execution.modifierApplications() != 1) {
+            json.addProperty("modifier_applications", execution.modifierApplications());
+        }
+        if (execution.light()) {
+            json.addProperty("light", true);
+        }
+        if (execution.homingStrength() != 0.0f) {
+            json.addProperty("homing_strength", execution.homingStrength());
+        }
+        if (execution.criticalChance() != 0.0f) {
+            json.addProperty("critical_chance", execution.criticalChance());
+        }
+        if (execution.timerDelayTicks() != 60) {
+            json.addProperty("timer_delay_ticks", execution.timerDelayTicks());
         }
         if (!blockId.isEmpty()) {
             json.addProperty("block_id", blockId);
@@ -345,8 +396,42 @@ public class SpellDefinition {
         return json;
     }
 
+    /** Fail fast with the spell id in the error instead of failing during a cast. */
+    public void validate() {
+        String prefix = "Spell '" + id + "': ";
+        if (id == null || id.isBlank() || !id.matches("[A-Z0-9_]+")) {
+            throw new IllegalArgumentException(prefix + "id must match [A-Z0-9_]+");
+        }
+        if (spellCount < 1) {
+            throw new IllegalArgumentException(prefix + "spell_count must be >= 1");
+        }
+        if (type == SpellType.MULTICAST && !isExhaustive && spellCount < 2) {
+            throw new IllegalArgumentException(prefix + "MULTICAST requires spell_count >= 2");
+        }
+        if (type == SpellType.DIVIDE_BY && spellCount < 2) {
+            throw new IllegalArgumentException(prefix + "DIVIDE_BY requires spell_count >= 2");
+        }
+        if (execution.hasTrigger() && type != SpellType.PROJECTILE
+                && type != SpellType.STATIC_PROJECTILE && type != SpellType.MATERIAL) {
+            throw new IllegalArgumentException(prefix + "built-in trigger is only valid on projectile-like spells");
+        }
+        if (type == SpellType.LAMBDA && !Set.of(
+                "ALPHA", "GAMMA", "TAU", "OMEGA", "MU", "PHI", "SIGMA", "ZETA")
+                .contains(id.toUpperCase(Locale.ROOT))) {
+            throw new IllegalArgumentException(prefix + "has no registered Lambda behavior");
+        }
+        if (isAlwaysCast && type != SpellType.MODIFIER && type != SpellType.PROJECTILE
+                && type != SpellType.STATIC_PROJECTILE && type != SpellType.MATERIAL) {
+            throw new IllegalArgumentException(prefix + "always_cast currently supports modifiers and projectile-like spells");
+        }
+        if (spawnLevels.size() != spawnProbabilities.size()) {
+            throw new IllegalArgumentException(prefix + "spawn_levels and spawn_probabilities must have equal length");
+        }
+    }
+
     public static List<SpellDefinition> loadFromJson(InputStream inputStream) {
         List<SpellDefinition> definitions = new ArrayList<>();
+        Set<String> ids = new HashSet<>();
         try {
             JsonParser parser = new JsonParser();
             JsonObject root = parser.parse(new InputStreamReader(inputStream, StandardCharsets.UTF_8)).getAsJsonObject();
@@ -354,10 +439,16 @@ public class SpellDefinition {
 
             for (JsonElement elem : spells) {
                 JsonObject spellJson = elem.getAsJsonObject();
-                definitions.add(SpellDefinition.fromJson(spellJson));
+                SpellDefinition definition = SpellDefinition.fromJson(spellJson);
+                definition.validate();
+                String normalizedId = definition.getId().toLowerCase(Locale.ROOT);
+                if (!ids.add(normalizedId)) {
+                    throw new IllegalArgumentException("Duplicate spell id: " + definition.getId());
+                }
+                definitions.add(definition);
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            throw new IllegalArgumentException("Invalid NoitaCraft spell definition file", e);
         }
         return definitions;
     }

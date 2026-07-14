@@ -127,3 +127,7 @@ JSON (shape_type: "I_SHAPE")
 1. **`.shapeType()` 必须在 `.triggerCount()` 之后调用** — 两者写入同一个字段 (`triggerCount`)。`.triggerCount(0)` 会覆盖形状序数为 NONE。
 2. **`getSpellData()` 始终重新生成** — 静态定义字段（shape, type, manaCost 等）从 supplier 重新获取，仅保留动态字段（uses, maxUses）。防止持久化数据冻结旧的定义。
 3. **spellCount 控制读法数而非方向数** — 上膛的法术数由 spellCount 间接决定（通过 readCount 机制），方向数由 ShapeType 固定或 `count` 参数动态决定。
+# 历史设计稿（已归档）
+
+> 当前每个法术块使用独立 `SpellBlockState`，每个 `LoadedSpell` 保存自己的 group/shape/spread。
+> 请以 `docs/CASTING_ENGINE_SPECIFICATION.md` 和 `docs/ADDING_SPELLS.md` 为准。

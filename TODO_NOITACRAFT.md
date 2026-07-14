@@ -35,8 +35,11 @@
   - ✅ OMEGA: 复制魔杖全部法术(跳过自身和魔杖刷新)
   - ✅ MU/PHI/SIGMA: 按类型筛选复制(修正/投射物/静态投射物，无视延迟/充能/法力)
   - ✅ ZETA: 随机复制另一魔杖中某个法术
-- [x] **1.1.5 除法法术 (Divide By)** — 复制法术多次执行 ✅
+- [x] **1.1.5 一分为多法术 (Divide By)** — 复制法术多次执行 ✅
   - ✅ DIVIDE_2/3/4/10: 将后续法术复制 N 次（法力仅扣一次，使用次数仅扣一次）
+    - 即仅用本一分为多+后续法术的消耗，上膛后续此法术N次
+  - ✅ 多张 Divide By 乘法叠加并在 4096 饱和锁定；到达上限后的 Divide By 免费丢弃，
+    直到目标投射物消费复制数后解除锁定
 - [ ] **1.1.6 法术描述系统** — 为所有法术添加游戏内描述
   - 在 SpellData 中添加 description 字段（翻译键）
   - 在 SpellItem 工具提示中显示描述文本
@@ -138,12 +141,11 @@
 
   **已实现的架构**:
   - `SpellType.TRIGGER_HIT` / `TRIGGER_TIMER` / `TRIGGER_DEATH` — 三种触发标记
-  - `CastContext.pendingHitTrigger` / `pendingTimerTrigger` / `pendingDeathTrigger` — 累加器
-  - `processTriggerSpell()` — 触发法术不消耗 readCount，只累加 pending 计数器
-  - `processProjectileSpell()` — 装载时快照 pending → 清零 → 递归 readPayloadSpells() → 存入 LoadedSpell.payloads
-  - `readPayloadSpells()` — 递归迷你引擎，载荷修正/多重施法/嵌套触发打包而不泄露到主链
-  - 修正栈快照/恢复机制 (snapshotModifiers/restoreModifiers) 确保载荷边界
-  - `processMulticastSpell()` — 区分首位 (remainingCasts=N) / 中位 (readCount+=N-1)
+  - `CastContext` 只保存牌库/召回/总消耗/发射计划，`SpellBlockState` 保存每个法术块的局部状态
+  - `SpellBlockState.pendingTriggers` — HIT/TIMER/DEATH 按枚举存储并原子消费
+  - `processResolvedSpell()` — 主链、复制法术和递归载荷共用同一类型分派，避免两份逻辑漂移
+  - `readPayloadSpells()` — 每层创建独立 block，修正/多重施法/嵌套触发/Divide By/形状均不泄露
+  - `processMulticast()` — 唯一语义为当前 block 的 `remainingReads += N-1`
   - `SpellProjectileEntity.setPayloads()` → onHit → firePayloadAt(hitPos, parentDir)
   - 载荷使用父投射物坐标系 (用户需求)
   - 设计文档: `spell/trigger/trigger.md`

@@ -10,5 +10,7 @@ package com.noitacraft.noiracraftmod.spell.other;
 public enum TriggerType {
     HIT,
     TIMER,
-    DEATH
+    DEATH,
+    /** No built-in trigger. Used by data definitions, never as a payload-map key. */
+    NONE
 }

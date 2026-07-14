@@ -588,3 +588,8 @@ spell/
 entity/
 ├── SpellProjectileEntity.java # 投射物实体（需修改：payloads + 触发逻辑）
 ```
+# 历史设计稿（已归档）
+
+> 本文描述的是 2026-05 的共享 `CastContext` 快照方案，代码已不再按此实现。
+> 当前权威语义见 `docs/CASTING_ENGINE_SPECIFICATION.md`，当前扩展方式见
+> `docs/ADDING_SPELLS.md`。载荷现在通过独立 `SpellBlockState` 隔离，禁止照本文复制旧 switch。

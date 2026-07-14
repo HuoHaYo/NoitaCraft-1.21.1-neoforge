@@ -1,8 +1,15 @@
 # NoitaCraft 施法引擎规范
 
-> **版本**: 1.0 — 基于 SpellCasterEngine @ 2026-05-26
+> **版本**: 1.1 — 基于重构后的 SpellCasterEngine @ 2026-07-14
 > **目标**: 完整、可实现的 Noita 风格施法逻辑规范，作为所有后续增量开发的权威参考
 > **覆盖范围**: 施法循环、法术类型处理、触发/载荷系统、多重施法、修正、召回、Divide By、被动法术、始终施放、材料法术
+
+> **1.1 实现说明**: 本文中的施法语义保持不变；实现已将共享状态拆为
+> `CastContext`（牌库游标、召回池、总消耗、最终发射计划）和
+> `SpellBlockState`（读法数、修正栈、pending triggers、Divide By、形状与散射）。
+> 主链、HIT/TIMER/DEATH 载荷及嵌套载荷各自创建独立 `SpellBlockState`，不再依赖
+> `snapshotModifiers()/restoreModifiers()` 对共享可变状态做人工回滚。新增法术的数据格式与
+> 扩展步骤见 [ADDING_SPELLS.md](ADDING_SPELLS.md)。
 
 ---
 
@@ -38,17 +45,17 @@
 | 术语 | 英文 | 变量/类 | 定义 |
 |------|------|---------|------|
 | **施法数** | Casts Per Click | `CastContext.remainingCasts` | 本次右键点击将产生的独立法术链数量。初始值 = `wand.spellsPerCast`，不再由多重施法修改 |
-| **读法数** | Read Count | `CastContext.readCount` | 当前法术链中还需读取的法术数。每读取一个投射物消耗1，多重施法增加 N-1 |
-| **触发数** | Trigger Count | `CastContext.triggerCount` / `SpellData.triggerCount` | 触发型投射物携带的载荷层数。内置触发(isTriggered=true)的 triggerCount 决定载荷中投射物数量 |
+| **读法数** | Read Count | `SpellBlockState.remainingReads` | 当前法术链中还需读取的法术数。每读取一个投射物消耗1，多重施法增加 N-1 |
+| **触发数** | Trigger Count | `SpellExecutionData.triggerCount` | 触发型投射物携带的载荷层数，与投射物数量和多重施法数量相互独立 |
 | **法术链** | Spell Chain | `LoadedSpell` 列表(同链) | 一次 `remainingCasts` 迭代中加载的所有投射物法术。属于同一施法数下的子批次 |
 | **法术块** | Spell Block | `payloads` Map | 触发式投射物的载荷(被触发的法术)。是一个独立的迷你施法上下文，与主链的延迟/散射隔离 |
 | **装载/上膛** | Load | `CastContext.loadedSpells` | 已读取完毕、准备发射的投射物。`loadedSpells` 是所有法术链投射物的并集 |
 | **已释放** | Casted | `CastContext.castedSpells` | 已经处理过的法术(用于召回)。触发载荷中的法术也会被标记为 casted |
-| **召回** | Recall | `CastContext.getNextSpell()` | 当 spellQueue 为空且 `readCount>0` 时(链还需要法术)，从 `castedSpells` 重新读取。不跨右键。 |
+| **召回** | Recall | `CastContext.drawNext(block)` | 当 spellQueue 为空且 `remainingReads>0` 时，从 `castedSpells` 重新读取；防重集合属于当前 block |
 | **载荷** | Payload | `LoadedSpell.payloads` | 触发式投射物携带的子法术块。按 `TriggerType` 分类(HIT/TIMER/DEATH) |
 | **修正修饰数** | Modifier Application Count | `SpellModifierData.remainingApplications` | 修正可作用的投射物数量。多重施法可放大此计数 |
 | **速度加成** | Speed Multiplier | `wand.speedMultiplier` | 法杖隐藏属性，修饰投射物飞行速度(默认1.0) |
-| **累加器** | Pending Accumulator | `pendingHitTrigger` 等 | TRIGGER_HIT/TIMER/DEATH 法术的计数累积器，在下一个投射物法术处"着陆"并清零 |
+| **累加器** | Pending Accumulator | `SpellBlockState.pendingTriggers` | block 内按 TriggerType 保存，在下一个投射物处原子取出并清零 |
 
 ### 1.1 施法数 vs 读法数 vs 触发数的区别
 
@@ -122,14 +129,19 @@ record SpellData(
     int uses,            // 当前使用次数
     int maxUses,         // 最大使用次数
     float spread,        // 散射修正(度)
-    int spellCount,      // 多功能字段: MULTICAST的重数 / DIVIDE_BY的份数 / spellCount>1时的额外触发
+    int spellCount,      // 兼容字段: MULTICAST的重数 / DIVIDE_BY的份数
     boolean isUnlimited, // 无限使用
     int flags,           // 位标志: bit0=isTriggered, bit1=isExhaustive, bit2=isAlwaysCast
     int triggerCount,    // 触发层数(0=非触发) / MULTICAST时存ShapeType.ordinal()
     float damage,        // 伤害值
-    float speed          // 速度倍率
+    float speed,         // 基础速度倍率
+    SpellExecutionData execution // 明确的形状、触发、投射物数和数据驱动效果
 )
 ```
+
+`SpellExecutionData` 明确区分 `shape`、`triggerType`、`triggerCount`、
+`projectileCount` 和修正效果。旧 JSON 中投射物的 `spell_count` 仍会在定义加载边界转换为
+`projectileCount`，引擎内部不再用 `spellCount > 1` 猜测触发层。
 
 ### 3.3 flags 位标志解读
 
@@ -150,7 +162,7 @@ record SpellData(
 | TRIGGER_HIT | 不变 | 否 | pendingHitTrigger++ |
 | TRIGGER_TIMER | 不变 | 否 | pendingTimerTrigger++ |
 | TRIGGER_DEATH | 不变 | 否 | pendingDeathTrigger++ |
-| DIVIDE_BY | 不变 | 否 | divideFactor *= N(乘法叠加) |
+| DIVIDE_BY | 不变 | 否 | `divideFactor=min(divideFactor*N,4096)`；饱和后忽略后续 Divide By |
 | MATERIAL | -1 | 是 | 不预消耗使用次数(投射物成功放置后才消耗) |
 | UTILITY/OTHER | -1 | 否 | processOtherSpell |
 | PASSIVE | -1 | 否 | 只减 readCount,不产生任何效果 |
@@ -281,9 +293,7 @@ while readCount > 0 && !forceBreak:
 ```
 1. readCount -= 1                    // 消耗读法数
 2. 累加 manaCost, castDelay, rechargeTime(max), spread
-3. 计算内置触发层数:
-   builtinTrigger = isTriggered && triggerCount>0 ? triggerCount :
-                    spellCount>1 ? spellCount-1 : 0
+3. 从 SpellExecutionData 读取内置 triggerType/triggerCount；投射物数量由 projectileCount 单独表示
 4. 快照 pending 累加器:
    addLayers = pendingHitTrigger; pendingHitTrigger = 0
    timerLayers = pendingTimerTrigger; pendingTimerTrigger = 0
@@ -292,11 +302,9 @@ while readCount > 0 && !forceBreak:
 5. totalLayers = addLayers + timerLayers + deathLayers
 6. consume divideFactor → divideCopies (若1则只装1份)
 7. 若有 totalLayers:
-   a. snapshotModifiers()           // 保存主链修正栈
-   b. 递归 readPayloadSpells(addLayers) → HIT载荷列表
-   c. 递归 readPayloadSpells(timerLayers) → TIMER载荷列表
-   d. 递归 readPayloadSpells(deathLayers) → DEATH载荷列表
-   e. restoreModifiers()            // 恢复主链修正栈
+   a. 为 HIT 创建独立 SpellBlockState → readPayloadSpells(addLayers)
+   b. 为 TIMER 创建独立 SpellBlockState → readPayloadSpells(timerLayers)
+   c. 为 DEATH 创建独立 SpellBlockState → readPayloadSpells(deathLayers)
 8. 装载 divideCopies 份:
    for i in 0..<divideCopies:
        if i == last → loadProjectileWithPayload(stack, data, payloads) // 消耗修正
@@ -305,7 +313,7 @@ while readCount > 0 && !forceBreak:
 10. 消耗使用次数: spellData.consumeUse()
 ```
 
-**重要**: 修正栈在载荷读取前后快照/恢复，确保载荷内修正不会泄露到主链，主链修正也不会影响载荷。
+**重要**: 每个载荷拥有独立 block，修正、pending trigger、Divide By、形状和散射均不存在共享引用。
 
 ### 6.2 MODIFIER — `processModifierSpell()`
 
@@ -334,8 +342,10 @@ N重施法:
 
 **穷举多重施法(BURST_X, isExhaustive=true)**:
 ```
-remaining = estimateRemainingSpells()  // queue + casted 中的剩余法术数
-readCount += remaining
+remaining = estimateRemainingSpells()  // queue + 可召回且本 block 未见的法术数
+extra = max(0, remaining - readCount)
+readCount += extra
+extendModifiers(extra)
 ```
 
 不消耗 readCount，不改变 remainingCasts。`hasMoreSpells()` 在外循环条件中自然地防止了队列空时开启新链。
@@ -358,10 +368,15 @@ readCount += remaining
 
 ```
 1. 累加 manaCost, castDelay, rechargeTime, spread
-2. divideFactor *= spellCount  // 乘法叠加: 2→3→6→60...
-3. markAsCasted(stack)
-4. 不消耗 readCount
+2. divideFactor = min(divideFactor * spellCount, MAX_DIVIDE_COPIES)
+3. 若达到 4096，锁定本 block 的 Divide By 累加器
+4. markAsCasted(stack)
+5. 不消耗 readCount
 ```
+
+锁定后、目标投射物之前读到的其他 Divide By 均作为空卡跳过：不扣法力、不扣使用次数、
+不增加延迟、不进入召回池，也不消耗 readCount。下一个投射物消费 `divideFactor` 后重置为 1
+并解除锁定。
 
 详见 [第8节](#8-一分为多-divide-by)。
 
@@ -448,7 +463,7 @@ readPayloadSpells(layerCount) → List<LoadedSpell>:
 ```
 
 **关键隔离**:
-- 载荷内修正栈独立(由 `snapshotModifiers`/`restoreModifiers` 保证)
+- 载荷内修正栈独立(由每次递归创建新的 `SpellBlockState` 保证)
 - 载荷内延迟/散射**不累加**到主链(只有蓝耗累加)
 - 载荷内触发的投射物同样递归处理(嵌套触发)
 
@@ -481,26 +496,36 @@ SPARK_BOLT   → consume divideFactor → 创建60个火花弹
 
 两个 DIVIDE_BY_10 叠加 = 100 个投射物(不是20个)。
 
+叠加采用饱和乘法，硬上限集中定义在
+`SpellBlockState.MAX_DIVIDE_COPIES = 4096`：
+
+```java
+divideFactor = min((long) divideFactor * spellCount, MAX_DIVIDE_COPIES);
+```
+
+首次达到上限的 Divide By 正常结算并锁定累加器；锁定后、目标投射物之前的 Divide By
+直接免费丢弃，不再参与计算。这样既不会整数溢出，也不会因恶意或错误牌组无限读取和扣费。
+
 ### 8.2 消耗语义
 
 当 PROJECTILE/MATERIAL/STATIC_PROJECTILE 消费 divideFactor 时:
 
 ```java
-int divideCopies = ctx.consumeDivideFactor();  // 返回并重置为1
+int divideCopies = block.consumeDivideFactor(); // 返回副本数、重置为1并解除锁定
 for (int i = 0; i < divideCopies; i++) {
-    if (i == divideCopies - 1) {
-        loadProjectileWithPayload(...)  // 最后一份消耗修正
-    } else {
-        loadProjectileWithPayloadNoConsume(...)  // 中间份共享修正
-    }
+    drafts.add(new LoadedSpell(...));
 }
+block.consumeModifiers(); // 一张目标法术只消费一次修正应用数
 ```
 
-**所有副本共享同一修正栈**(中间的副本不消耗修正，只有最后一份消耗)。
+资源按“卡”结算而不是按“副本”结算：生效的 Divide By 卡各扣一次自身法力和使用次数，
+目标法术只扣一次法力和使用次数；生成的 N 个 `LoadedSpell` 副本不重复扣费。所有副本共享
+同一份修正与触发载荷快照，目标法术只消费一次修正应用数。
 
 ### 8.3 载荷内 Divide By
 
-载荷迷你引擎(`readPayloadSpells`)同样支持 DIVIDE_BY，其 divideFactor 独立于主链。
+载荷通过与主链相同的 `processResolvedSpell()` 解释流程处理 DIVIDE_BY，但使用独立的
+`SpellBlockState`，因此其 `divideFactor`、4096 上限和锁定状态均不会泄漏到主链或兄弟载荷。
 
 ---
 
@@ -573,11 +598,11 @@ spellsPerCast = 1
 
 处理:
   暴击 → modifier
-  BURST_X → estimateRemaining = 4, readCount = 1+4 = 5
-  火花弹#1 → readCount=4
-  火花弹#2 → readCount=3
-  火花弹#3 → readCount=2
-  爆炸   → readCount=1
+  BURST_X → estimateRemaining = 4, readCount = 4
+  火花弹#1 → readCount=3
+  火花弹#2 → readCount=2
+  火花弹#3 → readCount=1
+  爆炸   → readCount=0
   remainingCasts=0 → 循环结束
 
 结果: 4个投射物(共享暴击修正)
@@ -828,7 +853,8 @@ direction = direction.yRot(randomYaw).xRot(randomPitch);
 
 ### 15.3 多重施放方向(Shape)
 
-参见 `MulticastShapeCalculator.calculateShapeDirections()`：
+每个 `LoadedSpell` 保存其 `groupId/shape/shapeSpread/spread`，发射时按 group 分组后调用
+`MulticastShapeCalculator.calculateShapeDirections()`；后续链的形状不会覆盖已装载链：
 
 | Shape | 行为 |
 |-------|------|
@@ -1109,10 +1135,10 @@ spellsPerCast=1
 过程:
   触发火花弹(PROJECTILE, isTriggered=true, triggerCount=1)
     → addLayers = 0 + 1(builtin) = 1
-    → snapshotModifiers()
+    → 创建独立 HIT SpellBlockState
     → readPayloadSpells(1):
         → 火花弹(队列) → payload=[火花弹]
-    → restoreModifiers()
+    → 主链 block 从未被载荷修改，无需恢复
     → loadProjectileWithPayload(触发火花弹, payloads[HIT]=[火花弹])
   markAsCasted, consumeUse
 
@@ -1575,11 +1601,11 @@ JSON (noitacraft_spells.json)
                     │
                     ├── [构造 CastContext]
                     │     ├── spellQueue (排序后)
-                    │     └── castedSpells, loadedSpells, modifiers, etc.
+                    │     └── spellQueue, castedSpells, loadedSpells, aggregate costs
                     │
                     ├── [主施法循环]
                     │     ├── processSpellBlock()
-                    │     │     └── processSpellByType()
+                    │     │     └── processResolvedSpell()（主链/载荷/复制共用）
                     │     │           ├── PROJECTILE → processProjectileSpell()
                     │     │           ├── MODIFIER → processModifierSpell()
                     │     │           ├── MULTICAST → processMulticastSpell()

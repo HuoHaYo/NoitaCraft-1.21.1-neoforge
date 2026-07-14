@@ -15,7 +15,9 @@ import com.noitacraft.noiracraftmod.spell.material.MaterialSpellItem;
 import com.noitacraft.noiracraftmod.spell.multicast.MulticastShapeCalculator;
 import com.noitacraft.noiracraftmod.spell.other.TriggerType;
 import com.noitacraft.noiracraftmod.wand.CastingState;
+import com.noitacraft.noiracraftmod.wand.ModDataComponents;
 import com.noitacraft.noiracraftmod.wand.WandData;
+import com.noitacraft.noiracraftmod.wand.WandItem;
 import com.noitacraft.noiracraftmod.wand.WandSpellInventory;
 
 import net.minecraft.core.component.DataComponentType;
@@ -26,991 +28,707 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * SpellCasterEngine implements the complete Noita-style spell casting logic.
+ * Orchestrates one wand cast: build an immutable launch plan, then materialise it
+ * in the server world.
  *
- * Key concepts:
- * 1. Passive spells are processed first and their effects stored
- * 2. Spells are arranged linearly (or shuffled) from inventory
- * 3. Each right-click has a while loop for loading spells
- * 4. Cast Count, Read Count, and Trigger Count control the loading process
- * 5. Modifiers only affect subsequent spells in the current chain
- * 6. Multicast extends read count and can extend modifier applications
- * 7. Triggered spells form independent spell blocks
- * 8. Recall allows re-reading cast spells when queue is empty
+ * <p>The interpreter is deliberately world-independent until {@link #fireLoadedSpells}.
+ * Main chains and recursive payloads go through the same type dispatcher and differ
+ * only by their {@link SpellBlockState}. This removes the former duplicated payload
+ * mini-engine, which was the main source of state leaks and feature drift.</p>
  */
-public class SpellCasterEngine {
-    private static final Random random = new Random();
+public final class SpellCasterEngine {
+    private static final Random RANDOM = new Random();
+    private static final int MAX_COPY_DEPTH = 32;
 
-    /**
-     * Main entry point for casting spells from a wand.
-     *
-     * <p>Uses a persistent CastingState stored on the wand ItemStack to carry the
-     * remaining spell queue and recall pool across right-clicks. When the queue is
-     * fully exhausted, the wand recharges immediately — rebuilding the queue from
-     * the spell inventory (shuffled if the wand has shuffle=true).</p>
-     */
+    private SpellCasterEngine() {}
+
     public static CastContext.CastResult cast(ServerLevel level, Player player,
-                                              ItemStack wandStack, WandData wandData, InteractionHand hand) {
-        // Get spells from wand inventory
-        @SuppressWarnings("unchecked")
-        DataComponentType<WandSpellInventory> invType =
-            (DataComponentType<WandSpellInventory>) com.noitacraft.noiracraftmod.wand.ModDataComponents.WAND_SPELLS.get();
+                                               ItemStack wandStack, WandData wandData,
+                                               InteractionHand hand) {
+        DataComponentType<WandSpellInventory> invType = wandInventoryType();
         WandSpellInventory inventory = wandStack.get(invType);
-
         if (inventory == null || inventory.isEmpty()) {
             return CastContext.CastResult.fail("No spells in wand!");
         }
 
-        // Load or build the persistent spell queue
-        @SuppressWarnings("unchecked")
-        DataComponentType<CastingState> stateType =
-            (DataComponentType<CastingState>) com.noitacraft.noiracraftmod.wand.ModDataComponents.WAND_CASTING_STATE.get();
+        DataComponentType<CastingState> stateType = castingStateType();
         CastingState castingState = wandStack.get(stateType);
 
+        List<ItemStack> alwaysCast = getAlwaysCastSpells(inventory);
         List<ItemStack> spellList;
         List<ItemStack> initialCasted;
-
         if (castingState != null && !castingState.needsRecharge()) {
-            // Continue from where the previous right-click left off
-            spellList = castingState.spellQueue();
-            initialCasted = castingState.castedPool();
+            RestoredDeck restored = restoreLiveDeck(castingState, inventory);
+            if (restored != null) {
+                spellList = filterNormalSpells(restored.queue());
+                initialCasted = filterNormalSpells(restored.casted());
+            } else {
+                spellList = getSpellsInOrder(inventory, wandData.shuffle(), false);
+                initialCasted = List.of();
+            }
         } else {
-            // Fresh cycle: build queue from inventory
-            spellList = getSpellsInOrder(inventory, wandData.shuffle());
+            spellList = getSpellsInOrder(inventory, wandData.shuffle(), false);
             initialCasted = List.of();
         }
 
-        if (spellList.isEmpty()) {
+        boolean hasAlwaysProjectile = alwaysCast.stream().anyMatch(
+            stack -> isProjectileLike(spellData(stack).type()));
+        if (spellList.isEmpty() && !hasAlwaysProjectile) {
             return CastContext.CastResult.fail("No spells to cast!");
         }
 
-        // Process passive spells first
-        List<PassiveEffect> passiveEffects = processPassiveSpells(spellList);
-
-        // Create casting context with persistent casted pool
         CastContext ctx = new CastContext(
-            wandData.shuffle(),
-            wandData.castDelay(),
-            wandData.rechargeTime(),
-            wandData.manaMax(),
-            wandData.manaChargeSpeed(),
-            wandData.capacity(),
-            wandData.spread(),
-            wandData.spellsPerCast(),
-            1.0f,
-            wandData.currentMana(),
-            spellList,
-            initialCasted
+            wandData.shuffle(), wandData.castDelay(), wandData.rechargeTime(),
+            wandData.manaMax(), wandData.manaChargeSpeed(), wandData.capacity(),
+            wandData.spread(), wandData.spellsPerCast(), wandData.speedMultiplier(),
+            wandData.currentMana(), spellList, initialCasted
         );
-
-        // Apply passive effects to context
-        applyPassiveEffects(ctx, passiveEffects);
-
-        // Provide wand inventory and caster reference for Lambda spells
         ctx.setWandInventory(inventory);
         ctx.setCaster(player);
 
-        // Main casting loop: hasMoreSpells in the condition prevents opening
-        // an empty chain from remainingCasts. Recall fires inside a chain when
-        // readCount > 0 and the queue is empty — looking back into castedSpells.
+        processPassiveSpells(inventory);
+        AlwaysCastPlan alwaysPlan = prepareAlwaysCastModifiers(ctx, alwaysCast);
+
         while (ctx.getRemainingCasts() > 0 && ctx.hasMoreSpells() && !ctx.isForceBreak()) {
-            ctx.resetReadCount();
-            ctx.clearRecalledSpells();
-            ctx.clearModifiersForNewChain();
-
-            processSpellBlock(level, player, ctx);
-
+            SpellBlockState block = ctx.newMainBlock(alwaysPlan.modifiers());
+            block.addSpread(alwaysPlan.spread());
+            List<CastContext.LoadedSpell> drafts = processSpellBlock(ctx, block);
+            ctx.commitMainBlock(block, drafts);
             ctx.decrementRemainingCasts();
         }
 
-        // Check results
-        if (ctx.getLoadedSpells().isEmpty()) {
-            if (ctx.isManaDepletedBeforeProjectile()) {
-                return CastContext.CastResult.invalid(ctx.getTotalManaCost());
-            }
-            return CastContext.CastResult.fail("No projectile spells to cast!");
+        // Always-cast projectiles are injected after normal chains on every click.
+        for (ItemStack stack : alwaysCast) {
+            SpellData data = spellData(stack);
+            if (!isProjectileLike(data.type())) continue;
+            SpellBlockState block = ctx.newMainBlock(alwaysPlan.modifiers());
+            block.addSpread(alwaysPlan.spread());
+            List<CastContext.LoadedSpell> drafts = new ArrayList<>();
+            processResolvedSpell(ctx, block, drafts,
+                new CastContext.SpellRead(stack, false), data,
+                (SpellItem) stack.getItem(), ProcessingMode.ALWAYS_CAST);
+            ctx.commitMainBlock(block, drafts);
         }
 
-        // Fire all loaded spells
-        fireLoadedSpells(level, player, ctx, hand);
+        if (ctx.getLoadedSpells().isEmpty()) {
+            return ctx.isManaDepletedBeforeProjectile()
+                ? CastContext.CastResult.invalid(ctx.getTotalManaCost())
+                : CastContext.CastResult.fail("No projectile spells to cast!");
+        }
 
-        // Store persistent casting state — recharge if queue exhausted
-        CastingState newState = buildCastingState(ctx, inventory, wandData.shuffle());
-        wandStack.set(stateType, newState);
-
-        // Debug: record casting snapshot
-        recordDebugSnapshot(level, player, ctx, wandData, spellList);
-
+        ctx.commitScheduledUses();
+        // WandSpellInventory contains mutable ItemStacks; write the component back
+        // explicitly so component hashing/serialization observes updated use counts.
+        wandStack.set(invType, inventory);
+        fireLoadedSpells(level, player, ctx.getLoadedSpells(), player.getLookAngle(), hand);
+        wandStack.set(stateType, buildCastingState(ctx, inventory, wandData.shuffle()));
+        recordDebugSnapshot(level, ctx, wandData, spellList);
         return ctx.getResult();
     }
 
-    /**
-     * Build the persistent CastingState after a cast completes.
-     * If the queue is empty (all spells consumed), immediately recharge
-     * by rebuilding from inventory. Otherwise, store the remaining queue
-     * and accumulated casted pool for the next right-click.
-     */
-    private static CastingState buildCastingState(CastContext ctx,
-                                                   WandSpellInventory inventory, boolean shuffle) {
-        List<ItemStack> remaining = ctx.getRemainingSpellQueue();
-        if (remaining.isEmpty()) {
-            // Recharge: rebuild full queue from inventory, clear recall pool
-            List<ItemStack> rebuilt = getSpellsInOrder(inventory, shuffle);
-            return new CastingState(rebuilt, List.of());
-        } else {
-            return new CastingState(remaining, ctx.getCastedSpells());
-        }
-    }
-
-    /**
-     * Process passive spells and return their effects
-     */
-    private static List<PassiveEffect> processPassiveSpells(List<ItemStack> spells) {
-        List<PassiveEffect> effects = new ArrayList<>();
-
-        for (ItemStack stack : spells) {
-            if (stack.getItem() instanceof SpellItem spellItem) {
-                SpellData data = spellItem.getSpellData(stack);
-                if (data.type() == SpellType.PASSIVE && data.hasUses()) {
-                    effects.add(createPassiveEffect(data));
-                }
-            }
-        }
-
-        return effects;
-    }
-
-    /**
-     * Apply passive effects to context
-     */
-    private static void applyPassiveEffects(CastContext ctx, List<PassiveEffect> effects) {
-        for (PassiveEffect effect : effects) {
-            // Passive effects can modify wand properties temporarily
-            // This is handled per-cast, not per-spell
-        }
-    }
-
-    /**
-     * Main spell block processing loop
-     */
-    private static void processSpellBlock(ServerLevel level, Player player, CastContext ctx) {
-        while (ctx.getReadCount() > 0 && !ctx.isForceBreak()) {
-            ItemStack spellStack = ctx.getNextSpell();
-
-            if (spellStack == null || spellStack.isEmpty()) {
-                // No more spells to read
-                break;
-            }
-
-            if (!(spellStack.getItem() instanceof SpellItem spellItem)) {
-                ctx.decrementReadCount();
+    private static List<CastContext.LoadedSpell> processSpellBlock(CastContext ctx,
+                                                                   SpellBlockState block) {
+        List<CastContext.LoadedSpell> drafts = new ArrayList<>();
+        while (block.needsMoreSpells() && !ctx.isForceBreak()) {
+            CastContext.SpellRead read = ctx.drawNext(block);
+            if (read == null || read.stack().isEmpty()) break;
+            if (!(read.stack().getItem() instanceof SpellItem item)) {
+                block.consumeRead();
                 continue;
             }
 
-            SpellData spellData = spellItem.getSpellData(spellStack);
-
-            // Check uses
-            if (!spellData.hasUses()) {
-                ctx.decrementReadCount();
+            SpellData data = item.getSpellData(read.stack());
+            // A saturated Divide By accumulator turns further Divide By cards into
+            // free discards until a projectile consumes the factor. This check must
+            // precede the generic exhausted-card path: even an exhausted discarded
+            // Divide By must not consume the target projectile's read slot.
+            if (data.type() == SpellType.DIVIDE_BY && block.isDivideLocked()) {
                 continue;
             }
-
-            // Check mana before processing
-            if (!ctx.canAfford(spellData.manaCost())) {
-                ctx.setForceBreak();
-                if (ctx.getLoadedSpells().isEmpty()) {
-                    ctx.setManaDepletedBeforeProjectile();
-                }
-                break;
+            if (!ctx.hasUsesAvailable(read.stack(), data)) {
+                block.consumeRead();
+                continue;
             }
-
-            // Process based on spell type
-            processSpellByType(ctx, spellStack, spellData, spellItem);
+            processResolvedSpell(ctx, block, drafts, read, data, item,
+                ProcessingMode.NORMAL);
         }
+        return drafts;
     }
 
     /**
-     * Process a single spell based on its type
+     * The single type dispatcher used for normal cards, copied cards and payloads.
+     * Type handlers mutate only the supplied block; shared accounting is explicit.
      */
-    private static void processSpellByType(CastContext ctx, ItemStack stack,
-                                           SpellData data, SpellItem item) {
+    private static boolean processResolvedSpell(CastContext ctx, SpellBlockState block,
+                                                List<CastContext.LoadedSpell> drafts,
+                                                CastContext.SpellRead read, SpellData data,
+                                                SpellItem item, ProcessingMode mode) {
+        if (mode.depth() > MAX_COPY_DEPTH) return false;
+
+        // Once this block's Divide By accumulator is saturated, later Divide By
+        // cards before the target projectile are true discards: draw past them,
+        // but do not charge mana/delay/uses or add them to the recall pool.
+        if (data.type() == SpellType.DIVIDE_BY && block.isDivideLocked()) {
+            return true;
+        }
+
+        int manaCost = mode.ignoreCardEffects() || mode.alwaysCast() ? 0 : data.manaCost();
+        if (!ctx.canAfford(manaCost)) {
+            ctx.restoreUnread(read);
+            ctx.setForceBreak();
+            if (ctx.getLoadedSpells().isEmpty() && drafts.isEmpty()) {
+                ctx.setManaDepletedBeforeProjectile();
+            }
+            return false;
+        }
+
         switch (data.type()) {
-            case PROJECTILE, STATIC_PROJECTILE -> processProjectileSpell(ctx, stack, data, item);
-            case MULTICAST -> processMulticastSpell(ctx, stack, data);
-            case MODIFIER -> processModifierSpell(ctx, stack, data);
-            case TRIGGER_HIT -> processTriggerSpell(ctx, stack, data, TriggerType.HIT);
-            case TRIGGER_TIMER -> processTriggerSpell(ctx, stack, data, TriggerType.TIMER);
-            case TRIGGER_DEATH -> processTriggerSpell(ctx, stack, data, TriggerType.DEATH);
-            case DIVIDE_BY -> processDivideBySpell(ctx, stack, data);
-            case PASSIVE -> {
-                ctx.decrementReadCount();
+            case PROJECTILE, STATIC_PROJECTILE, MATERIAL ->
+                processProjectileLike(ctx, block, drafts, read.stack(), data, mode);
+            case MULTICAST -> processMulticast(ctx, block, data, mode);
+            case MODIFIER -> processModifier(ctx, block, data, mode);
+            case TRIGGER_HIT -> processTrigger(ctx, block, data, TriggerType.HIT, mode);
+            case TRIGGER_TIMER -> processTrigger(ctx, block, data, TriggerType.TIMER, mode);
+            case TRIGGER_DEATH -> processTrigger(ctx, block, data, TriggerType.DEATH, mode);
+            case DIVIDE_BY -> processDivide(ctx, block, data, mode);
+            case LAMBDA -> processLambda(ctx, block, drafts, read.stack(), data, mode);
+            case PASSIVE -> block.consumeRead();
+            case UTILITY, OTHER -> {
+                if (!mode.copy()) block.consumeRead();
+                applyCardCosts(ctx, block, data, mode);
             }
-            case MATERIAL -> processMaterialSpell(ctx, stack, data, item);
-            case LAMBDA -> processLambdaSpell(ctx, stack, data, item);
-            case UTILITY, OTHER -> processOtherSpell(ctx, stack, data);
         }
+
+        if (!mode.copy() && !mode.alwaysCast() && data.type() != SpellType.PASSIVE) {
+            ctx.markAsCasted(read.stack());
+        }
+        if (shouldConsumeUse(data, mode)) {
+            ctx.scheduleUse(read.stack(), item);
+        }
+        return true;
     }
 
-    /**
-     * Process a projectile spell.
-     * If there are pending triggers, they are transferred to this projectile
-     * and payload spells are read recursively.
-     */
-    private static void processProjectileSpell(CastContext ctx, ItemStack stack,
-                                               SpellData data, SpellItem item) {
-        if (!ctx.isCopyMode()) {
-            ctx.decrementReadCount();
+    private static void processProjectileLike(CastContext ctx, SpellBlockState block,
+                                              List<CastContext.LoadedSpell> drafts,
+                                              ItemStack stack, SpellData data,
+                                              ProcessingMode mode) {
+        if (!mode.copy()) block.consumeRead();
+        applyCardCosts(ctx, block, data, mode);
+
+        Map<TriggerType, Integer> triggerCounts = new EnumMap<>(TriggerType.class);
+        triggerCounts.putAll(block.consumePendingTriggers());
+        TriggerType builtinType = data.builtinTriggerType();
+        if (builtinType != TriggerType.NONE && data.builtinTriggerCount() > 0) {
+            triggerCounts.merge(builtinType, data.builtinTriggerCount(), Integer::sum);
         }
 
-        if (!ctx.isIgnoreCopyEffects()) {
-            ctx.addManaCost(data.manaCost());
-            ctx.addCastDelay(data.castDelay());
-            ctx.updateRechargeTime(data.rechargeTime());
-            ctx.addSpread(data.spread());
-        }
-
-        // Determine built-in trigger count (from isTriggered/triggerCount fields)
-        int builtinTrigger = 0;
-        if (data.isTriggered() && data.triggerCount() > 0) {
-            builtinTrigger = data.triggerCount();
-        } else if (data.spellCount() > 1) {
-            builtinTrigger = data.spellCount() - 1;
-        }
-
-        // Collect pending trigger layers from accumulator
-        int addLayers   = ctx.getPendingHitTrigger();
-        int timerLayers = ctx.getPendingTimerTrigger();
-        int deathLayers = ctx.getPendingDeathTrigger();
-        ctx.resetPendingTriggers();
-
-        // Built-in trigger (PROJECTILE with isTriggered=true) is always ADD type
-        if (builtinTrigger > 0) {
-            addLayers += builtinTrigger;
-        }
-
-        int totalLayers = addLayers + timerLayers + deathLayers;
-
-        // === Consume divide factor before loading the projectile ===
-        int divideCopies = ctx.consumeDivideFactor();
-
-        // === Load the projectile ===
-        Map<TriggerType, List<CastContext.LoadedSpell>> payloads = null;
-
-        if (totalLayers > 0) {
-            // Snapshot main-chain modifiers before reading payloads
-            ctx.snapshotModifiers();
-
-            // Payload spells are normal spells from the queue, not copies.
-            // Save & clear copy mode so they accumulate costs / consume uses normally.
-            boolean savedCopyMode = ctx.isCopyMode();
-            ctx.setCopyMode(false);
-
-            payloads = new EnumMap<>(TriggerType.class);
-
-            // Each trigger type independently reads its payload spells
-            if (addLayers > 0) {
-                payloads.put(TriggerType.HIT, readPayloadSpells(ctx, addLayers));
-            }
-            if (timerLayers > 0) {
-                payloads.put(TriggerType.TIMER, readPayloadSpells(ctx, timerLayers));
-            }
-            if (deathLayers > 0) {
-                payloads.put(TriggerType.DEATH, readPayloadSpells(ctx, deathLayers));
-            }
-
-            ctx.setCopyMode(savedCopyMode);
-
-            // Restore main-chain modifier stack
-            ctx.restoreModifiers();
-        }
-
-        // Load the projectile with its payloads, multiplied by divide factor
-        for (int i = 0; i < divideCopies; i++) {
-            if (i == divideCopies - 1) {
-                // Last copy: consumes modifiers
-                ctx.loadProjectileWithPayload(stack, data, payloads);
-            } else {
-                // Intermediate copies: share the same modifier stack
-                ctx.loadProjectileWithPayloadNoConsume(stack, data, payloads);
+        Map<TriggerType, List<CastContext.LoadedSpell>> payloads = new EnumMap<>(TriggerType.class);
+        for (TriggerType type : List.of(TriggerType.HIT, TriggerType.TIMER, TriggerType.DEATH)) {
+            int count = triggerCounts.getOrDefault(type, 0);
+            if (count > 0 && !ctx.isForceBreak()) {
+                payloads.put(type, readPayloadSpells(ctx, count));
             }
         }
-        ctx.markAsCasted(stack);
-        if (!ctx.isCopyMode()) {
-            item.setSpellData(stack, data.consumeUse());
+
+        int copies = boundedProduct(block.consumeDivideFactor(), data.projectileCount());
+        List<SpellModifierData> modifiers = block.modifiersSnapshot();
+        float countMultiplier = 1.0f;
+        for (SpellModifierData modifier : modifiers) {
+            countMultiplier *= Math.max(0.0f, modifier.getProjectileCountModifier());
         }
+        copies = Math.min(SpellBlockState.MAX_PROJECTILE_COPIES,
+            Math.max(1, Math.round(copies * countMultiplier)));
+        for (int i = 0; i < copies; i++) {
+            drafts.add(new CastContext.LoadedSpell(stack, data, modifiers, 0, payloads));
+        }
+        block.consumeModifiers();
     }
 
-    /**
-     * Process a trigger applicator spell (ADD_TRIGGER, ADD_TIMER, ADD_DEATH).
-     * These don't fire projectiles themselves — they increment a pending accumulator
-     * that the next projectile spell will inherit.
-     */
-    private static void processTriggerSpell(CastContext ctx, ItemStack stack,
-                                            SpellData data, TriggerType triggerType) {
-        if (!ctx.isIgnoreCopyEffects()) {
-            ctx.addManaCost(data.manaCost());
-            ctx.addCastDelay(data.castDelay());
-            ctx.updateRechargeTime(data.rechargeTime());
-            ctx.addSpread(data.spread());
-        }
-
-        ctx.incrementPendingTrigger(triggerType);
-
-        ctx.markAsCasted(stack);
-        // NOTE: trigger spells do NOT decrement readCount — they "stick" to the next projectile
+    private static List<CastContext.LoadedSpell> readPayloadSpells(CastContext ctx, int reads) {
+        SpellBlockState payloadBlock = ctx.newPayloadBlock(reads);
+        List<CastContext.LoadedSpell> drafts = processSpellBlock(ctx, payloadBlock);
+        return ctx.finishPayloadBlock(payloadBlock, drafts);
     }
 
-    /**
-     * Process a divide-by spell ("一分为多").
-     * Multiplies the cast count of the next projectile spell.
-     * Stacks multiplicatively: two Divide By 10 = 100 copies.
-     * Does NOT consume readCount — it "sticks" to the next projectile like a trigger.
-     */
-    private static void processDivideBySpell(CastContext ctx, ItemStack stack, SpellData data) {
-        if (!ctx.isIgnoreCopyEffects()) {
-            ctx.addManaCost(data.manaCost());
-            ctx.addCastDelay(data.castDelay());
-            ctx.updateRechargeTime(data.rechargeTime());
-            ctx.addSpread(data.spread());
-        }
-
-        // Multiply the divide factor (spellCount is the "N" in "Divide By N")
-        ctx.multiplyDivideFactor(data.spellCount());
-
-        ctx.markAsCasted(stack);
-        // NOTE: divide-by does NOT decrement readCount — it attaches to the next projectile
-    }
-
-    /**
-     * Recursive mini-engine for reading payload spells.
-     * Reads layerCount projectile spells (or spell blocks) from the queue.
-     * Modifiers, multicast, and nested triggers encountered here are "packaged"
-     * into the payload and do not leak to the main chain.
-     *
-     * @param layerCount number of projectile spells to read as payload
-     * @return list of loaded payload spells
-     */
-    private static List<CastContext.LoadedSpell> readPayloadSpells(CastContext ctx, int layerCount) {
-        List<CastContext.LoadedSpell> payload = new ArrayList<>();
-        int remaining = layerCount;
-
-        while (remaining > 0 && !ctx.isForceBreak()) {
-            ItemStack spellStack = ctx.getNextSpell();
-            if (spellStack == null || spellStack.isEmpty()) break;
-
-            if (!(spellStack.getItem() instanceof SpellItem spellItem)) {
-                remaining--;
-                continue;
-            }
-
-            SpellData spellData = spellItem.getSpellData(spellStack);
-            if (!spellData.hasUses()) {
-                remaining--;
-                continue;
-            }
-            if (!ctx.canAfford(spellData.manaCost())) {
-                ctx.setForceBreak();
-                break;
-            }
-
-            switch (spellData.type()) {
-                case PROJECTILE, STATIC_PROJECTILE -> {
-                    remaining--;
-                    ctx.addManaCost(spellData.manaCost());
-                    ctx.updateRechargeTime(spellData.rechargeTime());
-                    // Payload projectiles don't accumulate cast delay or spread
-
-                    // Nested trigger handling for payload projectiles
-                    int subAdd   = ctx.getPendingHitTrigger();
-                    int subTimer = ctx.getPendingTimerTrigger();
-                    int subDeath = ctx.getPendingDeathTrigger();
-                    ctx.resetPendingTriggers();
-
-                    // Built-in trigger
-                    int builtin = 0;
-                    if (spellData.isTriggered() && spellData.triggerCount() > 0) {
-                        builtin = spellData.triggerCount();
-                    } else if (spellData.spellCount() > 1) {
-                        builtin = spellData.spellCount() - 1;
-                    }
-                    subAdd += builtin;
-
-                    Map<TriggerType, List<CastContext.LoadedSpell>> subPayloads = null;
-                    if (subAdd + subTimer + subDeath > 0) {
-                        subPayloads = new EnumMap<>(TriggerType.class);
-                        if (subAdd > 0) subPayloads.put(TriggerType.HIT, readPayloadSpells(ctx, subAdd));
-                        if (subTimer > 0) subPayloads.put(TriggerType.TIMER, readPayloadSpells(ctx, subTimer));
-                        if (subDeath > 0) subPayloads.put(TriggerType.DEATH, readPayloadSpells(ctx, subDeath));
-                    }
-
-                    // Apply divide factor: load N copies of this payload projectile
-                    int subDivideCopies = ctx.consumeDivideFactor();
-                    for (int d = 0; d < subDivideCopies; d++) {
-                        CastContext.LoadedSpell loaded = new CastContext.LoadedSpell(
-                            spellStack, spellData, ctx.getActiveModifiers(), 0, subPayloads);
-                        payload.add(loaded);
-                    }
-
-                    ctx.markAsCasted(spellStack);
-                    spellItem.setSpellData(spellStack, spellData.consumeUse());
-                }
-
-                case MULTICAST -> {
-                    remaining += spellData.spellCount() - 1;
-                    ctx.addManaCost(spellData.manaCost());
-                    ctx.markAsCasted(spellStack);
-                }
-
-                case MODIFIER -> {
-                    ctx.addManaCost(spellData.manaCost());
-                    ctx.addModifier(createModifierData(spellData));
-                    ctx.markAsCasted(spellStack);
-                    // Modifiers inside payload don't consume remaining
-                }
-
-                case TRIGGER_HIT, TRIGGER_TIMER, TRIGGER_DEATH -> {
-                    TriggerType tt = switch (spellData.type()) {
-                        case TRIGGER_HIT -> TriggerType.HIT;
-                        case TRIGGER_TIMER -> TriggerType.TIMER;
-                        default -> TriggerType.DEATH;
-                    };
-                    ctx.incrementPendingTrigger(tt);
-                    ctx.addManaCost(spellData.manaCost());
-                    ctx.markAsCasted(spellStack);
-                    // Trigger spells in payload don't consume remaining
-                }
-
-                case DIVIDE_BY -> {
-                    ctx.addManaCost(spellData.manaCost());
-                    ctx.multiplyDivideFactor(spellData.spellCount());
-                    ctx.markAsCasted(spellStack);
-                    // Doesn't consume remaining — attaches to next projectile in payload
-                }
-
-                default -> {
-                    remaining--;
-                    ctx.addManaCost(spellData.manaCost());
-                    ctx.markAsCasted(spellStack);
-                }
-            }
-        }
-
-        return payload;
-    }
-
-    /**
-     * Process a multicast spell.
-     *
-     * <p>Multicast always expands the readCount of the current chain by N-1
-     * (and extends existing modifiers). There is no first/middle distinction —
-     * the spell queue persists across right-clicks, so the concept of "first
-     * multicast" (which set remainingCasts) is replaced by the outer loop's
-     * {@code hasMoreSpells()} guard.</p>
-     */
-    private static void processMulticastSpell(CastContext ctx, ItemStack stack, SpellData data) {
-        int count = data.spellCount();
-
-        if (!ctx.isIgnoreCopyEffects()) {
-            ctx.addManaCost(data.manaCost());
-            ctx.addCastDelay(data.castDelay());
-            ctx.updateRechargeTime(data.rechargeTime());
-            ctx.addSpread(data.spread());
-        }
-        ctx.setShape(data.shapeType(), data.spread());
-
+    private static void processMulticast(CastContext ctx, SpellBlockState block,
+                                         SpellData data, ProcessingMode mode) {
+        applyCardCosts(ctx, block, data, mode);
+        block.setShape(data.shapeType(), data.spread());
         if (data.isExhaustive()) {
-            // BURST_X: read all remaining spells in this chain
-            int remaining = ctx.estimateRemainingSpells();
-            ctx.addReadCount(remaining);
+            int targetReads = ctx.estimateRemainingSpells(block);
+            int extraReads = Math.max(0, targetReads - block.remainingReads());
+            block.addReads(extraReads);
+            block.extendModifiers(extraReads);
         } else {
-            ctx.addReadCount(count - 1);
-            ctx.extendModifiers(count - 1);
+            int extraReads = Math.max(0, data.spellCount() - 1);
+            block.addReads(extraReads);
+            block.extendModifiers(extraReads);
         }
-
-        ctx.markAsCasted(stack);
     }
 
-    /**
-     * Process a modifier spell
-     * Modifiers don't consume read count - they apply to subsequent spells
-     */
-    private static void processModifierSpell(CastContext ctx, ItemStack stack, SpellData data) {
-        if (!ctx.isIgnoreCopyEffects()) {
-            ctx.addManaCost(data.manaCost());
+    private static void processModifier(CastContext ctx, SpellBlockState block,
+                                        SpellData data, ProcessingMode mode) {
+        applyCardCosts(ctx, block, data, mode);
+        block.addModifier(createModifierData(data));
+    }
+
+    private static void processTrigger(CastContext ctx, SpellBlockState block,
+                                       SpellData data, TriggerType type,
+                                       ProcessingMode mode) {
+        applyCardCosts(ctx, block, data, mode);
+        block.incrementTrigger(type);
+    }
+
+    private static void processDivide(CastContext ctx, SpellBlockState block,
+                                      SpellData data, ProcessingMode mode) {
+        applyCardCosts(ctx, block, data, mode);
+        block.tryMultiplyDivideFactor(Math.max(1, data.spellCount()));
+    }
+
+    private static void applyCardCosts(CastContext ctx, SpellBlockState block,
+                                       SpellData data, ProcessingMode mode) {
+        if (mode.ignoreCardEffects()) return;
+        ctx.addManaCost(mode.alwaysCast() ? 0 : data.manaCost());
+        // Trigger payloads pay mana and recharge, but never alter the wand action's
+        // cast delay or spread.
+        ctx.updateRechargeTime(data.rechargeTime());
+        if (!block.isPayload()) {
             ctx.addCastDelay(data.castDelay());
-            ctx.updateRechargeTime(data.rechargeTime());
             ctx.addSpread(data.spread());
+            block.addSpread(data.spread());
         }
-
-        // Create and add modifier
-        ctx.addModifier(createModifierData(data));
-
-        ctx.markAsCasted(stack);
-
-        // Modifiers don't consume read count!
     }
 
-    /**
-     * Process a material spell — fires a projectile that places a block on impact.
-     * Uses are consumed at cast time, consistent with projectile spells.
-     */
-    private static void processMaterialSpell(CastContext ctx, ItemStack stack,
-                                              SpellData data, SpellItem item) {
-        if (!ctx.isCopyMode()) {
-            ctx.decrementReadCount();
-        }
-
-        if (!ctx.isIgnoreCopyEffects()) {
-            ctx.addManaCost(data.manaCost());
-            ctx.addCastDelay(data.castDelay());
-            ctx.updateRechargeTime(data.rechargeTime());
-            ctx.addSpread(data.spread());
-        }
-
-        int divideCopies = ctx.consumeDivideFactor();
-        for (int i = 0; i < divideCopies; i++) {
-            if (i == divideCopies - 1) {
-                ctx.loadProjectile(stack, data, 0);
-            } else {
-                ctx.loadProjectileNoConsume(stack, data, 0);
-            }
-        }
-        ctx.markAsCasted(stack);
-
-        // Uses are NOT consumed at cast time — the projectile consumes them
-        // on successful block placement (SpellProjectileEntity.placeMaterialBlock).
+    private static boolean shouldConsumeUse(SpellData data, ProcessingMode mode) {
+        return !mode.copy() && !mode.alwaysCast() && data.type() != SpellType.PASSIVE
+            && data.type() != SpellType.MATERIAL;
     }
 
-    /**
-     * Process other spell types (utility, etc.)
-     */
-    private static void processOtherSpell(CastContext ctx, ItemStack stack, SpellData data) {
-        if (!ctx.isCopyMode()) {
-            ctx.decrementReadCount();
-        }
+    // -------------------------------------------------------------------------
+    // Lambda / Greek-letter copy spells
+    // -------------------------------------------------------------------------
 
-        if (!ctx.isIgnoreCopyEffects()) {
-            ctx.addManaCost(data.manaCost());
-            ctx.addCastDelay(data.castDelay());
-            ctx.updateRechargeTime(data.rechargeTime());
-            ctx.addSpread(data.spread());
-        }
-
-        ctx.markAsCasted(stack);
-    }
-
-    // =========================================================================
-    // Lambda / Greek Letter Spells — meta-spells that copy other spells
-    // =========================================================================
-
-    /**
-     * Process a lambda (Greek letter) spell.
-     * Each letter spell copies target spell(s) from the wand inventory or queue,
-     * processing them as if they were cast normally, but without consuming the
-     * target's uses.
-     */
-    private static void processLambdaSpell(CastContext ctx, ItemStack lambdaStack,
-                                            SpellData lambdaData, SpellItem lambdaItem) {
-        ctx.decrementReadCount();
-
-        // Lambda's own costs are always applied
-        ctx.addManaCost(lambdaData.manaCost());
-        ctx.addCastDelay(lambdaData.castDelay());
-        ctx.updateRechargeTime(lambdaData.rechargeTime());
-        ctx.addSpread(lambdaData.spread());
-
+    private static void processLambda(CastContext ctx, SpellBlockState block,
+                                      List<CastContext.LoadedSpell> drafts,
+                                      ItemStack lambdaStack, SpellData lambdaData,
+                                      ProcessingMode mode) {
+        if (!mode.copy()) block.consumeRead();
+        applyCardCosts(ctx, block, lambdaData, mode);
         WandSpellInventory inventory = ctx.getWandInventory();
-        if (inventory == null || inventory.isEmpty()) {
-            ctx.markAsCasted(lambdaStack);
-            return;
+        if (inventory == null || inventory.isEmpty()) return;
+
+        ProcessingMode copied = mode.asCopy(false);
+        ProcessingMode copiedIgnoringEffects = mode.asCopy(true);
+        switch (lambdaData.id().toUpperCase()) {
+            case "ALPHA" -> copySpell(ctx, block, drafts,
+                getInventorySpell(inventory, 0, lambdaStack), copied);
+            case "GAMMA" -> copySpell(ctx, block, drafts,
+                getLastInventorySpell(inventory, lambdaStack), copied);
+            case "TAU" -> copyNextFromQueue(ctx, block, drafts, 2, copied);
+            case "OMEGA" -> copyAllFromInventory(ctx, block, drafts, lambdaStack,
+                inventory, null, copied);
+            case "MU" -> copyAllFromInventory(ctx, block, drafts, lambdaStack,
+                inventory, SpellType.MODIFIER, copiedIgnoringEffects);
+            case "PHI" -> copyAllFromInventory(ctx, block, drafts, lambdaStack,
+                inventory, SpellType.PROJECTILE, copiedIgnoringEffects);
+            case "SIGMA" -> copyAllFromInventory(ctx, block, drafts, lambdaStack,
+                inventory, SpellType.STATIC_PROJECTILE, copiedIgnoringEffects);
+            case "ZETA" -> copyRandomFromOtherWand(ctx, block, drafts, lambdaStack, copied);
+            default -> { }
         }
-
-        String id = lambdaData.id().toUpperCase();
-
-        switch (id) {
-            case "ALPHA"  -> copySingleFromInventory(ctx, lambdaStack, inventory, 0, false);
-            case "GAMMA"  -> copyLastFromInventory(ctx, lambdaStack, inventory, false);
-            case "TAU"    -> copyNextFromQueue(ctx, lambdaStack, 2, false);
-            case "OMEGA"  -> copyAllFromInventory(ctx, lambdaStack, inventory, false);
-            case "MU"     -> copyAllOfType(ctx, lambdaStack, inventory, SpellType.MODIFIER, true);
-            case "PHI"    -> copyAllOfType(ctx, lambdaStack, inventory, SpellType.PROJECTILE, true);
-            case "SIGMA"  -> copyAllOfType(ctx, lambdaStack, inventory, SpellType.STATIC_PROJECTILE, true);
-            case "ZETA"   -> copyRandomFromOtherWand(ctx, lambdaStack, false);
-            default -> {}
-        }
-
-        ctx.markAsCasted(lambdaStack);
     }
 
-    /**
-     * Get the first non-empty ItemStack from inventory at or after startIndex,
-     * skipping {@code self} (the lambda spell itself) to prevent self-copy recursion.
-     */
-    private static ItemStack getInventorySpell(WandSpellInventory inv, int startIndex, ItemStack self) {
-        for (int i = startIndex; i < inv.size(); i++) {
-            ItemStack s = inv.getStack(i);
-            if (!s.isEmpty() && s.getItem() instanceof SpellItem && s != self) return s;
+    private static ItemStack getInventorySpell(WandSpellInventory inventory, int start,
+                                               ItemStack self) {
+        for (int i = Math.max(0, start); i < inventory.size(); i++) {
+            ItemStack stack = inventory.getStack(i);
+            if (!stack.isEmpty() && stack != self && stack.getItem() instanceof SpellItem) {
+                return stack;
+            }
         }
         return ItemStack.EMPTY;
     }
 
-    /**
-     * Get the last non-empty ItemStack from inventory,
-     * skipping {@code self} (the lambda spell itself).
-     */
-    private static ItemStack getLastInventorySpell(WandSpellInventory inv, ItemStack self) {
-        for (int i = inv.size() - 1; i >= 0; i--) {
-            ItemStack s = inv.getStack(i);
-            if (!s.isEmpty() && s.getItem() instanceof SpellItem && s != self) return s;
+    private static ItemStack getLastInventorySpell(WandSpellInventory inventory,
+                                                   ItemStack self) {
+        for (int i = inventory.size() - 1; i >= 0; i--) {
+            ItemStack stack = inventory.getStack(i);
+            if (!stack.isEmpty() && stack != self && stack.getItem() instanceof SpellItem) {
+                return stack;
+            }
         }
         return ItemStack.EMPTY;
     }
 
-    /** Copy the first spell from inventory (ALPHA), skipping self. */
-    private static void copySingleFromInventory(CastContext ctx, ItemStack lambdaStack,
-                                                  WandSpellInventory inv, int startIndex,
-                                                  boolean ignoreEffects) {
-        ItemStack target = getInventorySpell(inv, startIndex, lambdaStack);
-        if (!target.isEmpty()) {
-            processCopiedSpell(ctx, lambdaStack, target, ignoreEffects);
+    private static void copyNextFromQueue(CastContext ctx, SpellBlockState block,
+                                          List<CastContext.LoadedSpell> drafts, int count,
+                                          ProcessingMode mode) {
+        for (int i = 0; i < count && !ctx.isForceBreak(); i++) {
+            CastContext.SpellRead read = ctx.drawNext(block);
+            if (read == null) return;
+            copySpell(ctx, block, drafts, read.stack(), mode);
         }
     }
 
-    /** Copy the last spell from inventory (GAMMA), skipping self. */
-    private static void copyLastFromInventory(CastContext ctx, ItemStack lambdaStack,
-                                               WandSpellInventory inv, boolean ignoreEffects) {
-        ItemStack target = getLastInventorySpell(inv, lambdaStack);
-        if (!target.isEmpty()) {
-            processCopiedSpell(ctx, lambdaStack, target, ignoreEffects);
-        }
-    }
-
-    /** Copy the next N spells from the queue (TAU). Recall if queue is empty. */
-    private static void copyNextFromQueue(CastContext ctx, ItemStack lambdaStack,
-                                           int count, boolean ignoreEffects) {
-        for (int i = 0; i < count; i++) {
-            ItemStack next = ctx.getNextSpell();
-            if (next != null && !next.isEmpty() && next.getItem() instanceof SpellItem) {
-                processCopiedSpell(ctx, lambdaStack, next, ignoreEffects);
+    private static void copyAllFromInventory(CastContext ctx, SpellBlockState block,
+                                             List<CastContext.LoadedSpell> drafts,
+                                             ItemStack self, WandSpellInventory inventory,
+                                             SpellType filter, ProcessingMode mode) {
+        for (int i = 0; i < inventory.size() && !ctx.isForceBreak(); i++) {
+            ItemStack target = inventory.getStack(i);
+            if (target.isEmpty() || target == self || !(target.getItem() instanceof SpellItem)) continue;
+            SpellData data = spellData(target);
+            if (data.id().toUpperCase().contains("WAND_REFRESH")) continue;
+            if (filter == null || data.type() == filter) {
+                copySpell(ctx, block, drafts, target, mode);
             }
         }
     }
 
-    /** Copy all spells from inventory except the lambda itself and wand-refresh (OMEGA). */
-    private static void copyAllFromInventory(CastContext ctx, ItemStack lambdaStack,
-                                              WandSpellInventory inv, boolean ignoreEffects) {
-        for (int i = 0; i < inv.size(); i++) {
-            ItemStack target = inv.getStack(i);
-            if (target.isEmpty() || target == lambdaStack) continue;
-            if (!(target.getItem() instanceof SpellItem si)) continue;
-            SpellData sd = si.getSpellData(target);
-            // Skip "wand refresh" type spells
-            if (sd.id().toUpperCase().contains("WAND_REFRESH")) continue;
-            processCopiedSpell(ctx, lambdaStack, target, ignoreEffects);
-        }
-    }
-
-    /** Copy all spells of a specific type from inventory (MU/PHI/SIGMA), skipping self. */
-    private static void copyAllOfType(CastContext ctx, ItemStack lambdaStack,
-                                       WandSpellInventory inv, SpellType filterType,
-                                       boolean ignoreEffects) {
-        for (int i = 0; i < inv.size(); i++) {
-            ItemStack target = inv.getStack(i);
-            if (target.isEmpty() || target == lambdaStack) continue;
-            if (!(target.getItem() instanceof SpellItem si)) continue;
-            SpellData sd = si.getSpellData(target);
-            if (sd.type() != filterType) continue;
-            processCopiedSpell(ctx, lambdaStack, target, ignoreEffects);
-        }
-    }
-
-    /** Copy a random spell from another wand in the player's inventory (ZETA). */
-    private static void copyRandomFromOtherWand(CastContext ctx, ItemStack lambdaStack,
-                                                 boolean ignoreEffects) {
+    private static void copyRandomFromOtherWand(CastContext ctx, SpellBlockState block,
+                                                List<CastContext.LoadedSpell> drafts,
+                                                ItemStack self, ProcessingMode mode) {
         Player player = ctx.getCaster();
         if (player == null) return;
-
-        // Find other wands in player's inventory
-        List<WandSpellInventory> otherWands = new ArrayList<>();
+        List<WandSpellInventory> candidates = new ArrayList<>();
         for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
             ItemStack stack = player.getInventory().getItem(i);
-            if (stack.getItem() instanceof com.noitacraft.noiracraftmod.wand.WandItem) {
-                @SuppressWarnings("unchecked")
-                DataComponentType<WandSpellInventory> invType =
-                    (DataComponentType<WandSpellInventory>) com.noitacraft.noiracraftmod.wand.ModDataComponents.WAND_SPELLS.get();
-                WandSpellInventory inv = stack.get(invType);
-                if (inv != null && !inv.isEmpty()) {
-                    otherWands.add(inv);
-                }
+            if (!(stack.getItem() instanceof WandItem)) continue;
+            WandSpellInventory inventory = stack.get(wandInventoryType());
+            if (inventory != null && inventory != ctx.getWandInventory() && !inventory.isEmpty()) {
+                candidates.add(inventory);
             }
         }
-
-        if (otherWands.isEmpty()) return;
-
-        // Pick a random wand, then a random spell from it
-        WandSpellInventory chosenWand = otherWands.get(random.nextInt(otherWands.size()));
-        List<Integer> validSlots = new ArrayList<>();
-        for (int i = 0; i < chosenWand.size(); i++) {
-            if (!chosenWand.getStack(i).isEmpty()) validSlots.add(i);
-        }
-        if (validSlots.isEmpty()) return;
-
-        int slot = validSlots.get(random.nextInt(validSlots.size()));
-        ItemStack target = chosenWand.getStack(slot);
-        processCopiedSpell(ctx, lambdaStack, target, ignoreEffects);
-    }
-
-    /**
-     * Process a copied spell: enter copy mode, route through normal type dispatch,
-     * then exit copy mode. The target spell's uses are NOT consumed.
-     */
-    private static void processCopiedSpell(CastContext ctx, ItemStack lambdaStack,
-                                            ItemStack targetStack, boolean ignoreEffects) {
-        if (!(targetStack.getItem() instanceof SpellItem targetItem)) return;
-        SpellData targetData = targetItem.getSpellData(targetStack);
-        if (!targetData.hasUses()) return;
-
-        // Check mana affordability (unless ignoring effects)
-        if (!ignoreEffects && !ctx.canAfford(targetData.manaCost())) {
-            ctx.setForceBreak();
-            return;
-        }
-
-        ctx.setCopyMode(true);
-        ctx.setIgnoreCopyEffects(ignoreEffects);
-        processSpellByType(ctx, targetStack, targetData, targetItem);
-        ctx.setIgnoreCopyEffects(false);
-        ctx.setCopyMode(false);
-    }
-
-    /**
-     * Fire all loaded spells
-     */
-    private static void fireLoadedSpells(ServerLevel level, Player player, CastContext ctx, InteractionHand hand) {
-        if (ctx.getLoadedSpells().isEmpty()) {
-            return;
-        }
-
-        Vec3 baseLook = player.getLookAngle();
-        int count = ctx.getLoadedSpells().size();
-
-        // Calculate directions based on shape type
-        List<Vec3> directions = MulticastShapeCalculator.calculateShapeDirections(
-            ctx.getCurrentShape(), count, baseLook, ctx.getShapeSpread()
-        );
-
-        for (int i = 0; i < ctx.getLoadedSpells().size(); i++) {
-            CastContext.LoadedSpell loaded = ctx.getLoadedSpells().get(i);
-            Vec3 direction = directions.get(i % directions.size());
-
-            fireProjectile(level, player, loaded, direction, ctx.getTotalSpread(), hand);
+        if (candidates.isEmpty()) return;
+        WandSpellInventory chosen = candidates.get(RANDOM.nextInt(candidates.size()));
+        List<ItemStack> spells = getSpellsInOrder(chosen, false, true);
+        if (!spells.isEmpty()) {
+            copySpell(ctx, block, drafts, spells.get(RANDOM.nextInt(spells.size())), mode);
         }
     }
 
-    /**
-     * Fire a single projectile, transferring payload data to the entity.
-     */
+    private static void copySpell(CastContext ctx, SpellBlockState block,
+                                  List<CastContext.LoadedSpell> drafts, ItemStack target,
+                                  ProcessingMode mode) {
+        if (target == null || target.isEmpty() || !(target.getItem() instanceof SpellItem item)) return;
+        SpellData data = item.getSpellData(target);
+        if (!ctx.hasUsesAvailable(target, data)) return;
+        processResolvedSpell(ctx, block, drafts, new CastContext.SpellRead(target, false),
+            data, item, mode.nextDepth());
+    }
+
+    private record ProcessingMode(boolean copy, boolean ignoreCardEffects,
+                                  boolean alwaysCast, int depth) {
+        private static final ProcessingMode NORMAL = new ProcessingMode(false, false, false, 0);
+        private static final ProcessingMode ALWAYS_CAST = new ProcessingMode(false, false, true, 0);
+
+        ProcessingMode asCopy(boolean ignoreEffects) {
+            return new ProcessingMode(true, ignoreEffects, false, depth);
+        }
+
+        ProcessingMode nextDepth() {
+            return new ProcessingMode(copy, ignoreCardEffects, alwaysCast, depth + 1);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Launch plan materialisation
+    // -------------------------------------------------------------------------
+
+    private static void fireLoadedSpells(ServerLevel level, Player player,
+                                         List<CastContext.LoadedSpell> spells,
+                                         Vec3 baseDirection, InteractionHand hand) {
+        int start = 0;
+        while (start < spells.size()) {
+            int groupId = spells.get(start).groupId;
+            int end = start + 1;
+            while (end < spells.size() && spells.get(end).groupId == groupId) end++;
+
+            CastContext.LoadedSpell first = spells.get(start);
+            List<Vec3> directions = MulticastShapeCalculator.calculateShapeDirections(
+                first.shape, end - start, baseDirection, first.shapeSpread);
+            for (int i = start; i < end; i++) {
+                Vec3 direction = directions.get((i - start) % directions.size());
+                fireProjectile(level, player, spells.get(i), direction, hand);
+            }
+            start = end;
+        }
+    }
+
     private static void fireProjectile(ServerLevel level, Player player,
-                                       CastContext.LoadedSpell loaded,
-                                       Vec3 direction, float spread, InteractionHand hand) {
-        SpellData data = loaded.spellData;
+                                       CastContext.LoadedSpell loaded, Vec3 direction,
+                                       InteractionHand hand) {
+        direction = applySpread(direction, loaded.spread);
+        SpellProjectileEntity projectile = new SpellProjectileEntity(
+            level, player, direction, loaded.spellData, hand);
+        projectile.multiplySpeed(loaded.wandSpeedMultiplier);
+        applyExecutionData(projectile, loaded.spellData.execution());
 
-        // Apply spread: rotate direction by random yaw/pitch proportional to total spread
-        if (spread > 0) {
-            float spreadRad = (float) Math.toRadians(spread);
-            float randomYaw = (random.nextFloat() - 0.5f) * spreadRad;
-            float randomPitch = (random.nextFloat() - 0.5f) * spreadRad * 0.5f;
-            direction = direction.yRot(randomYaw).xRot(randomPitch);
-        }
-
-        // Create projectile entity with spread-adjusted direction
-        SpellProjectileEntity projectile = new SpellProjectileEntity(level, player, direction, data, hand);
-
-        // Transfer material spell data to projectile
-        if (loaded.sourceStack.getItem() instanceof MaterialSpellItem matItem) {
-            MaterialSpellData matData = matItem.getMaterialData(loaded.sourceStack);
-            projectile.setMaterialBlockId(matData.blockId());
-            projectile.setTintColor(matData.tintColor());
+        if (loaded.sourceStack.getItem() instanceof MaterialSpellItem materialItem) {
+            MaterialSpellData material = materialItem.getMaterialData(loaded.sourceStack);
+            projectile.setMaterialBlockId(material.blockId());
+            projectile.setTintColor(material.tintColor());
             projectile.setCaster(player, hand);
         }
-
-        // Transfer trigger payloads to projectile
         if (loaded.hasPayload()) {
-            projectile.setPayloads(loaded.payloads);
+            projectile.setPayloads(loaded.payloads, loaded.timerDelayTicks);
         }
-
-        // Apply modifiers
-        for (SpellModifierData mod : loaded.modifiers) {
-            applyModifier(projectile, mod);
+        for (SpellModifierData modifier : loaded.modifiers) {
+            applyModifier(projectile, modifier);
         }
-
         level.addFreshEntity(projectile);
     }
 
-    /**
-     * Apply a modifier to a projectile
-     */
-    private static void applyModifier(SpellProjectileEntity projectile, SpellModifierData mod) {
-        if (mod.isLight()) {
-            projectile.setLight(true);
+    private static Vec3 applySpread(Vec3 direction, float spread) {
+        if (spread <= 0.0f) return direction;
+        float radians = (float) Math.toRadians(spread);
+        float yaw = (RANDOM.nextFloat() - 0.5f) * radians;
+        float pitch = (RANDOM.nextFloat() - 0.5f) * radians * 0.5f;
+        return direction.yRot(yaw).xRot(pitch);
+    }
+
+    public static void applyModifier(SpellProjectileEntity projectile,
+                                     SpellModifierData modifier) {
+        if (modifier.isLight()) projectile.setLight(true);
+        if (modifier.isHoming()) projectile.setHoming(true, modifier.getHomingStrength());
+        if (modifier.isCritical() && RANDOM.nextFloat() < modifier.getCriticalChance()) {
+            projectile.multiplyDamage(2.0f);
         }
-        if (mod.isHoming()) {
-            projectile.setHoming(true, mod.getHomingStrength());
+        if (modifier.getExplosionRadius() > 0.0f) {
+            projectile.setExplosionRadius(modifier.getExplosionRadius());
         }
-        if (mod.isCritical() && random.nextFloat() < mod.getCriticalChance()) {
-            projectile.setExplosionRadius(1.0f);
+        projectile.multiplyDamage(modifier.getDamageModifier());
+        projectile.multiplySpeed(modifier.getSpeedModifier());
+    }
+
+    public static void applyExecutionData(SpellProjectileEntity projectile,
+                                          SpellExecutionData execution) {
+        projectile.multiplyDamage(execution.damageMultiplier());
+        projectile.multiplySpeed(execution.speedMultiplier());
+        if (execution.light()) projectile.setLight(true);
+        if (execution.homingStrength() > 0.0f) {
+            projectile.setHoming(true, execution.homingStrength());
         }
-        if (mod.getExplosionRadius() > 0) {
-            projectile.setExplosionRadius(mod.getExplosionRadius());
+        if (execution.explosionRadius() > 0.0f) {
+            projectile.setExplosionRadius(execution.explosionRadius());
+        }
+        if (execution.criticalChance() > 0.0f
+                && RANDOM.nextFloat() < execution.criticalChance()) {
+            projectile.multiplyDamage(2.0f);
         }
     }
 
-    /**
-     * Create modifier data from spell data
-     */
     private static SpellModifierData createModifierData(SpellData data) {
-        SpellModifierData.Builder builder = new SpellModifierData.Builder(data.id().toLowerCase());
+        SpellExecutionData execution = data.execution();
+        return new SpellModifierData.Builder(data.id().toLowerCase())
+            .manaCostModifier(execution.manaCostModifier())
+            .damageModifier(execution.damageMultiplier())
+            .speedModifier(execution.speedMultiplier())
+            .projectileCountModifier(execution.projectileCountMultiplier())
+            .light(execution.light())
+            .homing(execution.homingStrength() > 0.0f, execution.homingStrength())
+            .critical(execution.criticalChance() > 0.0f, execution.criticalChance())
+            .explosion(execution.explosionRadius())
+            .remainingApplications(execution.modifierApplications())
+            .alwaysCast(data.isAlwaysCast())
+            .build();
+    }
 
-        // Set modifier properties based on spell type/id
-        switch (data.id().toLowerCase()) {
-            case "light_modifier" -> {
-                builder.light(true).remainingApplications(1);
-            }
-            case "critical_hit" -> {
-                builder.critical(true, 0.3f).remainingApplications(1);
-            }
-            case "homing_short" -> {
-                builder.homing(true, 0.5f).remainingApplications(1);
-            }
-            case "speed_up" -> {
-                builder.speedModifier(1.5f).remainingApplications(1);
-            }
-            case "damage_up" -> {
-                builder.damageModifier(1.5f).remainingApplications(1);
-            }
-            default -> {
-                // Default modifier from spell data
-                builder.manaCostModifier(data.manaCost())
-                       .spreadModifier(data.spread())
-                       .castDelayModifier(data.castDelay())
-                       .rechargeTimeModifier(data.rechargeTime())
-                       .remainingApplications(1);
+    // -------------------------------------------------------------------------
+    // Deck preparation and persistence
+    // -------------------------------------------------------------------------
+
+    private static AlwaysCastPlan prepareAlwaysCastModifiers(CastContext ctx,
+                                                              List<ItemStack> spells) {
+        List<SpellModifierData> modifiers = new ArrayList<>();
+        float spread = 0.0f;
+        for (ItemStack stack : spells) {
+            SpellData data = spellData(stack);
+            if (data.type() != SpellType.MODIFIER) continue;
+            // Account the card once per click; every main block receives the same
+            // immutable modifier seed.
+            SpellBlockState accounting = new SpellBlockState(0, false, -1, 0.0f);
+            applyCardCosts(ctx, accounting, data, ProcessingMode.ALWAYS_CAST);
+            modifiers.add(createModifierData(data));
+            spread += data.spread();
+        }
+        return new AlwaysCastPlan(List.copyOf(modifiers), spread);
+    }
+
+    private record AlwaysCastPlan(List<SpellModifierData> modifiers, float spread) {}
+
+    private static void processPassiveSpells(WandSpellInventory inventory) {
+        // Passive cards are intentionally scanned from the entire inventory. Their
+        // concrete player effects remain a separate subsystem, but deck position no
+        // longer determines whether a passive is discovered.
+        for (int i = 0; i < inventory.size(); i++) {
+            ItemStack stack = inventory.getStack(i);
+            if (!stack.isEmpty() && stack.getItem() instanceof SpellItem item) {
+                SpellData data = item.getSpellData(stack);
+                if (data.type() == SpellType.PASSIVE && data.hasUses()) {
+                    // Extension hook for passive-effect services.
+                }
             }
         }
-
-        return builder.build();
     }
 
-    /**
-     * Create passive effect from spell data
-     */
-    private static PassiveEffect createPassiveEffect(SpellData data) {
-        return new PassiveEffect(data.id(), data.manaCost());
+    private static CastingState buildCastingState(CastContext ctx,
+                                                   WandSpellInventory inventory,
+                                                   boolean shuffle) {
+        List<ItemStack> remaining = ctx.getRemainingSpellQueue();
+        if (remaining.isEmpty()) {
+            return new CastingState(getSpellsInOrder(inventory, shuffle, false), List.of());
+        }
+        return new CastingState(remaining, ctx.getCastedSpells());
     }
 
-    /**
-     * Get spells in order from inventory
-     */
-    private static List<ItemStack> getSpellsInOrder(WandSpellInventory inventory, boolean shuffle) {
+    private static List<ItemStack> getSpellsInOrder(WandSpellInventory inventory,
+                                                    boolean shuffle,
+                                                    boolean includeAlwaysCast) {
         List<ItemStack> spells = new ArrayList<>();
         for (int i = 0; i < inventory.size(); i++) {
             ItemStack stack = inventory.getStack(i);
-            if (!stack.isEmpty()) {
-                spells.add(stack);
-            }
+            if (stack.isEmpty() || !(stack.getItem() instanceof SpellItem)) continue;
+            if (includeAlwaysCast || !spellData(stack).isAlwaysCast()) spells.add(stack);
         }
-
-        if (shuffle && !spells.isEmpty()) {
-            Collections.shuffle(spells, random);
-        }
-
+        if (shuffle && spells.size() > 1) Collections.shuffle(spells, RANDOM);
         return spells;
     }
 
-    /**
-     * Record debug snapshot after a cast completes.
-     */
-    private static void recordDebugSnapshot(ServerLevel level, Player player, CastContext ctx,
-                                             WandData wandData, List<ItemStack> originalSpells) {
-        DebugTracker tracker = DebugTracker.getInstance();
-
-        // Build spell queue order from original spells (before draining)
-        List<String> spellOrder = new ArrayList<>();
-        List<DebugSnapshots.SpellSnapshot> spellDetails = new ArrayList<>();
-
-        for (int i = 0; i < originalSpells.size(); i++) {
-            ItemStack stack = originalSpells.get(i);
-            if (stack.getItem() instanceof SpellItem si) {
-                SpellData sd = si.getSpellData(stack);
-                spellOrder.add(sd.id());
-                boolean inLoaded = ctx.getLoadedSpells().stream()
-                    .anyMatch(ls -> ls.sourceStack == stack);
-                spellDetails.add(new DebugSnapshots.SpellSnapshot(
-                    i, sd.id(), sd.type(), sd.uses(), sd.maxUses(), sd.manaCost(),
-                    true, // wasRead — all spells in queue are read during cast
-                    ctx.getLoadedSpells().stream().anyMatch(ls -> ls.sourceStack == stack)
-                        || spellOrder.contains(sd.id()),
-                    inLoaded,
-                    sd.triggerCount(),
-                    0,
-                    sd.type() == SpellType.MODIFIER ? "modifier" :
-                    sd.type() == SpellType.MULTICAST ? "multicast x" + sd.spellCount() :
-                    sd.type() == SpellType.DIVIDE_BY ? "divide x" + sd.spellCount() :
-                    sd.type() == SpellType.TRIGGER_HIT ? "add HIT trigger" :
-                    sd.isTriggered() ? "triggered x" + sd.triggerCount() : ""
-                ));
+    private static List<ItemStack> getAlwaysCastSpells(WandSpellInventory inventory) {
+        List<ItemStack> result = new ArrayList<>();
+        for (int i = 0; i < inventory.size(); i++) {
+            ItemStack stack = inventory.getStack(i);
+            if (!stack.isEmpty() && stack.getItem() instanceof SpellItem
+                    && spellData(stack).isAlwaysCast()) {
+                result.add(stack);
             }
         }
+        return result;
+    }
 
-        // Build loaded spell IDs
-        List<String> loadedIds = new ArrayList<>();
-        for (var ls : ctx.getLoadedSpells()) {
-            loadedIds.add(ls.spellData.id());
+    private static List<ItemStack> filterNormalSpells(List<ItemStack> spells) {
+        List<ItemStack> result = new ArrayList<>();
+        for (ItemStack stack : spells) {
+            if (!stack.isEmpty() && stack.getItem() instanceof SpellItem
+                    && !spellData(stack).isAlwaysCast()) {
+                result.add(stack);
+            }
         }
-
-        // Build modifier snapshots
-        List<DebugSnapshots.ModifierSnapshot> modSnaps = new ArrayList<>();
-        for (var mod : ctx.getActiveModifiers()) {
-            modSnaps.add(DebugSnapshots.ModifierSnapshot.from(mod));
-        }
-
-        String resultStatus = ctx.getLoadedSpells().isEmpty()
-            ? (ctx.isManaDepletedBeforeProjectile() ? "MANA_DEPLETED" : "NO_PROJECTILES")
-            : "FIRED_" + ctx.getLoadedSpells().size();
-
-        DebugSnapshots.WandSnapshot snap = new DebugSnapshots.WandSnapshot(
-            level.getGameTime(),
-            System.currentTimeMillis(),
-            ctx.getRemainingCasts(),
-            wandData.spellsPerCast(),
-            ctx.getTotalManaCost(),
-            wandData.currentMana(),
-            wandData.manaMax(),
-            ctx.getTotalCastDelay(),
-            ctx.getTotalRechargeTime(),
-            ctx.getTotalSpread(),
-            wandData.shuffle(),
-            ctx.getDivideFactor(),
-            originalSpells.size(),
-            ctx.getLoadedSpells().size(),
-            ctx.getActiveModifiers().size(),
-            ctx.getPendingHitTrigger(),
-            ctx.getPendingTimerTrigger(),
-            ctx.getPendingDeathTrigger(),
-            ctx.isForceBreak(),
-            ctx.isManaDepletedBeforeProjectile(),
-            resultStatus,
-            spellOrder,
-            spellDetails,
-            modSnaps,
-            loadedIds
-        );
-
-        tracker.recordWandCast(snap);
+        return result;
     }
 
     /**
-     * Simple passive effect data
+     * CastingState is serialized separately from WandSpellInventory. After a world
+     * reload its ItemStacks are copies, so reconnect them to the live inventory
+     * entries before mutating uses. Legacy duplicated recall pools are rejected and
+     * safely start a fresh deck cycle once.
      */
-    private record PassiveEffect(String id, int manaCost) {}
+    private static RestoredDeck restoreLiveDeck(CastingState state,
+                                                WandSpellInventory inventory) {
+        List<ItemStack> live = inventory.getStacks();
+        boolean[] used = new boolean[live.size()];
+        List<ItemStack> queue = restoreList(state.spellQueue(), live, used);
+        if (queue == null) return null;
+        List<ItemStack> casted = restoreList(state.castedPool(), live, used);
+        return casted == null ? null : new RestoredDeck(queue, casted);
+    }
+
+    private static List<ItemStack> restoreList(List<ItemStack> stored,
+                                               List<ItemStack> live,
+                                               boolean[] used) {
+        List<ItemStack> restored = new ArrayList<>(stored.size());
+        for (ItemStack saved : stored) {
+            int match = findLiveMatch(saved, live, used, true);
+            if (match < 0) match = findLiveMatch(saved, live, used, false);
+            if (match < 0) return null;
+            used[match] = true;
+            ItemStack liveStack = live.get(match);
+            syncLowerUseCount(saved, liveStack);
+            restored.add(liveStack);
+        }
+        return restored;
+    }
+
+    private static int findLiveMatch(ItemStack saved, List<ItemStack> live,
+                                     boolean[] used, boolean exactComponents) {
+        for (int i = 0; i < live.size(); i++) {
+            if (used[i] || live.get(i).isEmpty()) continue;
+            boolean matches = exactComponents
+                ? ItemStack.isSameItemSameComponents(saved, live.get(i))
+                : saved.getItem() == live.get(i).getItem();
+            if (matches) return i;
+        }
+        return -1;
+    }
+
+    private static void syncLowerUseCount(ItemStack saved, ItemStack live) {
+        if (!(saved.getItem() instanceof SpellItem savedItem)
+                || !(live.getItem() instanceof SpellItem liveItem)) return;
+        SpellData savedData = savedItem.getSpellData(saved);
+        SpellData liveData = liveItem.getSpellData(live);
+        if (!liveData.isUnlimited() && savedData.uses() < liveData.uses()) {
+            liveItem.setSpellData(live, liveData.withUses(Math.max(0, savedData.uses())));
+        }
+    }
+
+    private record RestoredDeck(List<ItemStack> queue, List<ItemStack> casted) {}
+
+    private static SpellData spellData(ItemStack stack) {
+        return ((SpellItem) stack.getItem()).getSpellData(stack);
+    }
+
+    private static boolean isProjectileLike(SpellType type) {
+        return type == SpellType.PROJECTILE || type == SpellType.STATIC_PROJECTILE
+            || type == SpellType.MATERIAL;
+    }
+
+    private static int boundedProduct(int left, int right) {
+        long product = (long) Math.max(1, left) * Math.max(1, right);
+        return (int) Math.min(product, SpellBlockState.MAX_PROJECTILE_COPIES);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static DataComponentType<WandSpellInventory> wandInventoryType() {
+        return (DataComponentType<WandSpellInventory>) ModDataComponents.WAND_SPELLS.get();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static DataComponentType<CastingState> castingStateType() {
+        return (DataComponentType<CastingState>) ModDataComponents.WAND_CASTING_STATE.get();
+    }
+
+    private static void recordDebugSnapshot(ServerLevel level, CastContext ctx,
+                                            WandData wandData,
+                                            List<ItemStack> originalSpells) {
+        List<String> order = new ArrayList<>();
+        List<DebugSnapshots.SpellSnapshot> details = new ArrayList<>();
+        for (int i = 0; i < originalSpells.size(); i++) {
+            ItemStack stack = originalSpells.get(i);
+            if (!(stack.getItem() instanceof SpellItem item)) continue;
+            SpellData data = item.getSpellData(stack);
+            order.add(data.id());
+            boolean loaded = ctx.getLoadedSpells().stream().anyMatch(s -> s.sourceStack == stack);
+            details.add(new DebugSnapshots.SpellSnapshot(
+                i, data.id(), data.type(), data.uses(), data.maxUses(), data.manaCost(),
+                true, true, loaded, data.builtinTriggerCount(), 0,
+                data.type() == SpellType.MODIFIER ? "modifier" :
+                data.type() == SpellType.MULTICAST ? "multicast x" + data.spellCount() :
+                data.type() == SpellType.DIVIDE_BY ? "divide x" + data.spellCount() : ""
+            ));
+        }
+
+        List<String> loadedIds = ctx.getLoadedSpells().stream()
+            .map(spell -> spell.spellData.id()).toList();
+        DebugSnapshots.WandSnapshot snapshot = new DebugSnapshots.WandSnapshot(
+            level.getGameTime(), System.currentTimeMillis(), ctx.getRemainingCasts(),
+            wandData.spellsPerCast(), ctx.getTotalManaCost(), wandData.currentMana(),
+            wandData.manaMax(), ctx.getTotalCastDelay(), ctx.getTotalRechargeTime(),
+            ctx.getTotalSpread(), wandData.shuffle(), 1, originalSpells.size(),
+            ctx.getLoadedSpells().size(), 0, 0, 0, 0, ctx.isForceBreak(),
+            ctx.isManaDepletedBeforeProjectile(),
+            "FIRED_" + ctx.getLoadedSpells().size(), order, details, List.of(), loadedIds
+        );
+        DebugTracker.getInstance().recordWandCast(snapshot);
+    }
 }

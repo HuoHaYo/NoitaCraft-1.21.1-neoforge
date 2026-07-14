@@ -205,11 +205,14 @@ public record WandData(
         int newRechargeTime = currentRechargeTime;
         int newMana = currentMana;
 
+        boolean coolingDown = newCastDelay > 0 || newRechargeTime > 0;
         if (newCastDelay > 0) {
             newCastDelay--;
-        } else if (newRechargeTime > 0) {
+        }
+        if (newRechargeTime > 0) {
             newRechargeTime--;
-        } else if (newMana < manaMax) {
+        }
+        if (!coolingDown && newMana < manaMax) {
             newMana = Math.min(manaMax, newMana + manaChargeSpeed);
         }
 
@@ -218,7 +221,7 @@ public record WandData(
     }
 
     public boolean canCast(int manaCost) {
-        return currentMana >= manaCost && currentCastDelay <= 0;
+        return currentMana >= manaCost && currentCastDelay <= 0 && currentRechargeTime <= 0;
     }
 
     public WandData consumeMana(int cost) {
