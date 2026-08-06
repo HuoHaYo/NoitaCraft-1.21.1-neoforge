@@ -9,6 +9,13 @@ public class ModFluids {
     public static void register() {
         register(FluidType.THIN_LIQUID);
         register(FluidType.THICK_LIQUID);
+        register(FluidType.WATER);
+        register(FluidType.BLOOD);
+        register(FluidType.OIL);
+        register(FluidType.ACID);
+        register(FluidType.ALCOHOL);
+        register(FluidType.POISON);
+        register(FluidType.SWAMP);
     }
 
     public static void register(FluidType type) {

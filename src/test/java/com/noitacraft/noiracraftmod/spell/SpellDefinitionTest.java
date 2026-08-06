@@ -76,6 +76,20 @@ class SpellDefinitionTest {
         assertEquals(1, definition.getTriggerCount());
     }
 
+    @Test
+    void staticProjectileHasIndependentConfigurableLifetime() {
+        SpellDefinition definition = parseDefinition("""
+            {
+              "id":"STATIC_TEST", "type":"STATIC_PROJECTILE", "spell_count":1,
+              "mana_cost":5, "max_uses":-1, "is_unlimited":true,
+              "speed":4.0, "lifetime_ticks":40
+            }
+            """);
+
+        assertEquals(SpellType.STATIC_PROJECTILE, definition.getType());
+        assertEquals(40, definition.getExecution().lifetimeTicks());
+    }
+
     private static SpellDefinition parseDefinition(String json) {
         String document = "{\"spells\":[" + json + "]}";
         return SpellDefinition.loadFromJson(new ByteArrayInputStream(

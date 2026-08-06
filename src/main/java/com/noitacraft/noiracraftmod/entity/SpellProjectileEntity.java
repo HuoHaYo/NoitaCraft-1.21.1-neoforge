@@ -2,6 +2,7 @@ package com.noitacraft.noiracraftmod.entity;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -16,6 +17,7 @@ import com.noitacraft.noiracraftmod.spell.material.MaterialSpellItem;
 import com.noitacraft.noiracraftmod.spell.multicast.MulticastShapeCalculator;
 import com.noitacraft.noiracraftmod.spell.multicast.ShapeType;
 import com.noitacraft.noiracraftmod.spell.other.TriggerType;
+import com.noitacraft.noiracraftmod.spell.staticprojectile.StaticProjectileBehaviors;
 import com.noitacraft.noiracraftmod.wand.ModDataComponents;
 import com.noitacraft.noiracraftmod.wand.WandSpellInventory;
 
@@ -55,6 +57,7 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
     private static final EntityDataAccessor<Float> DATA_EXPLOSION_RADIUS = SynchedEntityData.defineId(SpellProjectileEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<String> DATA_MATERIAL_BLOCK_ID = SynchedEntityData.defineId(SpellProjectileEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Integer> DATA_TINT_COLOR = SynchedEntityData.defineId(SpellProjectileEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> DATA_STATIC_PROJECTILE = SynchedEntityData.defineId(SpellProjectileEntity.class, EntityDataSerializers.BOOLEAN);
 
     private int ticksAlive = 0;
     private float projectileSpeed = 1.5f;
@@ -71,6 +74,9 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
     private java.util.UUID casterUUID;
     private InteractionHand castHand = InteractionHand.MAIN_HAND;
 
+    // Transient per-entity state used by static projectile behaviours (walls, rain).
+    private final Map<String, Object> staticBehaviorState = new HashMap<>();
+
     public SpellProjectileEntity(EntityType<? extends SpellProjectileEntity> type, Level level) {
         super(type, level);
     }
@@ -83,20 +89,22 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         super(ModEntities.SPELL_PROJECTILE.get(), level);
         this.setOwner(shooter);
 
-        // 计算手部位置
-        Vec3 handPos = calculateHandPosition(shooter, hand);
-        this.setPos(handPos.x, handPos.y, handPos.z);
+        Vec3 spawnPos = calculateSpawnPosition(shooter, hand, spellData);
+        this.setPos(spawnPos.x, spawnPos.y, spawnPos.z);
         this.setSpellData(spellData);
-
-        float speed = baseSpeed(spellData);
-        this.projectileSpeed = speed;
-
-        Vec3 normalizedDir = direction.normalize();
-        if (normalizedDir.lengthSqr() > 1.0E-8) this.launchDirection = normalizedDir;
-        this.shoot(normalizedDir.x, normalizedDir.y, normalizedDir.z, speed, 0.0f);
+        initializeMotion(direction, spellData);
 
         // Debug: register projectile spawn
-        debugOnSpawn(direction, speed);
+        debugOnSpawn(direction, projectileSpeed);
+    }
+
+    private static Vec3 calculateSpawnPosition(Player player, InteractionHand hand,
+                                               SpellData spellData) {
+        if (spellData != null && spellData.type() == SpellType.STATIC_PROJECTILE) {
+            return new Vec3(player.getX(), player.getY() + player.getBbHeight() * 0.5,
+                player.getZ());
+        }
+        return calculateHandPosition(player, hand);
     }
 
     /**
@@ -142,14 +150,31 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         builder.define(DATA_EXPLOSION_RADIUS, 0.0f);
         builder.define(DATA_MATERIAL_BLOCK_ID, "");
         builder.define(DATA_TINT_COLOR, 0xFFFFFFFF);
+        builder.define(DATA_STATIC_PROJECTILE, false);
     }
 
     public void setSpellData(SpellData data) {
         if (data != null) {
             this.entityData.set(DATA_SPELL_ID, data.id());
             this.entityData.set(DATA_DAMAGE, getDamageForSpell(data));
-            this.entityData.set(DATA_LIFETIME, 100);
+            this.entityData.set(DATA_LIFETIME, data.execution().lifetimeTicks());
+            boolean staticProjectile = data.type() == SpellType.STATIC_PROJECTILE;
+            this.entityData.set(DATA_STATIC_PROJECTILE, staticProjectile);
+            this.setNoGravity(staticProjectile);
         }
+    }
+
+    private void initializeMotion(Vec3 direction, SpellData spellData) {
+        Vec3 normalizedDir = direction == null ? Vec3.ZERO : direction.normalize();
+        if (normalizedDir.lengthSqr() > 1.0E-8) this.launchDirection = normalizedDir;
+
+        this.projectileSpeed = baseSpeed(spellData);
+        if (isStaticProjectile()) {
+            this.setDeltaMovement(Vec3.ZERO);
+            return;
+        }
+        this.shoot(normalizedDir.x, normalizedDir.y, normalizedDir.z,
+            projectileSpeed, 0.0f);
     }
 
     private int getDamageForSpell(SpellData data) {
@@ -165,7 +190,7 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
 
     private static float baseSpeed(SpellData data) {
         if (data == null) return 1.0f;
-        if (data.type() == com.noitacraft.noiracraftmod.spell.SpellType.STATIC_PROJECTILE) {
+        if (data.type() == SpellType.STATIC_PROJECTILE) {
             return 0.0f;
         }
         return Math.max(0.0f, 1.5f * data.speed());
@@ -191,6 +216,7 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
     }
 
     public void multiplySpeed(float multiplier) {
+        if (isStaticProjectile()) return;
         if (multiplier == 1.0f) return;
         float safeMultiplier = Math.max(0.0f, multiplier);
         this.projectileSpeed *= safeMultiplier;
@@ -199,6 +225,30 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
 
     public boolean hasLight() {
         return this.entityData.get(DATA_LIGHT);
+    }
+
+    public boolean isStaticProjectile() {
+        return this.entityData.get(DATA_STATIC_PROJECTILE);
+    }
+
+    public Object getStaticState(String key) {
+        return staticBehaviorState.get(key);
+    }
+
+    public void putStaticState(String key, Object value) {
+        staticBehaviorState.put(key, value);
+    }
+
+    public int getTicksAlive() {
+        return ticksAlive;
+    }
+
+    public Vec3 getLaunchDirection() {
+        return launchDirection;
+    }
+
+    public float getExplosionRadius() {
+        return this.entityData.get(DATA_EXPLOSION_RADIUS);
     }
 
     public void setSpellChain(List<SpellData> chain) {
@@ -254,12 +304,24 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
 
     @Override
     public void tick() {
+        if (isStaticProjectile()) this.setDeltaMovement(Vec3.ZERO);
         super.tick();
+        if (isStaticProjectile()) this.setDeltaMovement(Vec3.ZERO);
 
         ticksAlive++;
         int maxLifetime = this.entityData.get(DATA_LIFETIME);
 
         debugTickRecord();
+
+        // Static projectile behaviours (fields, explosions, walls, holes, swarms...).
+        if (isStaticProjectile() && this.level() instanceof ServerLevel serverLevel) {
+            if (ticksAlive == 1) {
+                StaticProjectileBehaviors.handleSpawn(serverLevel, this);
+                if (this.isRemoved()) return;
+            } else {
+                StaticProjectileBehaviors.handleTick(serverLevel, this);
+            }
+        }
 
         // Timer trigger countdown
         if (timerDelay > 0) {
@@ -272,13 +334,16 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         }
 
         if (ticksAlive > maxLifetime) {
+            if (isStaticProjectile() && this.level() instanceof ServerLevel serverLevel) {
+                StaticProjectileBehaviors.handleExpire(serverLevel, this);
+            }
             fireDeathPayloads();
             debugOnRemove("timeout age=" + ticksAlive);
             this.discard();
             return;
         }
 
-        if (this.entityData.get(DATA_HOMING)) {
+        if (!isStaticProjectile() && this.entityData.get(DATA_HOMING)) {
             LivingEntity target = findNearestTarget();
             if (target != null) {
                 float strength = this.entityData.get(DATA_HOMING_STRENGTH);
@@ -488,13 +553,7 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         this.setOwner(shooter);
         this.setPos(pos.x, pos.y, pos.z);
         this.setSpellData(spellData);
-
-        float speed = baseSpeed(spellData);
-        this.projectileSpeed = speed;
-
-        Vec3 normalizedDir = direction.normalize();
-        if (normalizedDir.lengthSqr() > 1.0E-8) this.launchDirection = normalizedDir;
-        this.shoot(normalizedDir.x, normalizedDir.y, normalizedDir.z, speed, 0.0f);
+        initializeMotion(direction, spellData);
     }
 
     private void placeMaterialBlock(String blockId, BlockHitResult result) {
@@ -586,6 +645,7 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         tag.putString("SpellId", this.entityData.get(DATA_SPELL_ID));
         tag.putInt("Damage", this.entityData.get(DATA_DAMAGE));
         tag.putInt("Lifetime", this.entityData.get(DATA_LIFETIME));
+        tag.putInt("TicksAlive", ticksAlive);
         tag.putBoolean("Homing", this.entityData.get(DATA_HOMING));
         tag.putFloat("HomingStrength", this.entityData.get(DATA_HOMING_STRENGTH));
         tag.putBoolean("Light", this.entityData.get(DATA_LIGHT));
@@ -596,6 +656,7 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         tag.putDouble("LaunchDirectionZ", launchDirection.z);
         tag.putString("MaterialBlockId", this.entityData.get(DATA_MATERIAL_BLOCK_ID));
         tag.putInt("TintColor", this.entityData.get(DATA_TINT_COLOR));
+        tag.putBoolean("StaticProjectile", isStaticProjectile());
         if (casterUUID != null) {
             tag.putUUID("CasterUUID", casterUUID);
         }
@@ -608,6 +669,7 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         this.entityData.set(DATA_SPELL_ID, tag.getString("SpellId"));
         this.entityData.set(DATA_DAMAGE, tag.getInt("Damage"));
         this.entityData.set(DATA_LIFETIME, tag.getInt("Lifetime"));
+        this.ticksAlive = Math.max(0, tag.getInt("TicksAlive"));
         this.entityData.set(DATA_HOMING, tag.getBoolean("Homing"));
         this.entityData.set(DATA_HOMING_STRENGTH, tag.getFloat("HomingStrength"));
         this.entityData.set(DATA_LIGHT, tag.getBoolean("Light"));
@@ -622,6 +684,11 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         }
         this.entityData.set(DATA_MATERIAL_BLOCK_ID, tag.getString("MaterialBlockId"));
         this.entityData.set(DATA_TINT_COLOR, tag.getInt("TintColor"));
+        boolean staticProjectile = tag.contains("StaticProjectile")
+            ? tag.getBoolean("StaticProjectile")
+            : this.projectileSpeed <= 1.0E-6f;
+        this.entityData.set(DATA_STATIC_PROJECTILE, staticProjectile);
+        this.setNoGravity(staticProjectile);
         if (tag.hasUUID("CasterUUID")) {
             this.casterUUID = tag.getUUID("CasterUUID");
         }
@@ -646,7 +713,9 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         int death = hasPayload() && payloads.containsKey(TriggerType.DEATH) ? payloads.get(TriggerType.DEATH).size() : 0;
 
         DebugTracker.getInstance().onProjectileSpawn(new DebugSnapshots.ProjectileSnapshot(
-            getUUID(), spellId, SpellType.PROJECTILE, level().getGameTime(),
+            getUUID(), spellId,
+            isStaticProjectile() ? SpellType.STATIC_PROJECTILE : SpellType.PROJECTILE,
+            level().getGameTime(),
             position(), direction, speed,
             new ArrayList<>(),
             materialBlockId != null ? materialBlockId : "",

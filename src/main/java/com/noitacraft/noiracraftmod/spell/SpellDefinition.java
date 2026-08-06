@@ -277,12 +277,13 @@ public class SpellDefinition {
         }
         float criticalChance = json.has("critical_chance") ? json.get("critical_chance").getAsFloat() : 0.0f;
         int timerDelayTicks = json.has("timer_delay_ticks") ? json.get("timer_delay_ticks").getAsInt() : 60;
+        int lifetimeTicks = json.has("lifetime_ticks") ? json.get("lifetime_ticks").getAsInt() : 100;
 
         SpellExecutionData execution = new SpellExecutionData(
             shapeType, triggerType, triggerCount, projectileCount,
             manaCostModifier, damageMultiplier, speedMultiplier, projectileCountMultiplier,
             modifierApplications, explosionRadius, light, homingStrength, criticalChance,
-            timerDelayTicks
+            timerDelayTicks, lifetimeTicks
         );
 
         // Material spell fields
@@ -370,6 +371,9 @@ public class SpellDefinition {
         }
         if (execution.timerDelayTicks() != 60) {
             json.addProperty("timer_delay_ticks", execution.timerDelayTicks());
+        }
+        if (execution.lifetimeTicks() != 100) {
+            json.addProperty("lifetime_ticks", execution.lifetimeTicks());
         }
         if (!blockId.isEmpty()) {
             json.addProperty("block_id", blockId);

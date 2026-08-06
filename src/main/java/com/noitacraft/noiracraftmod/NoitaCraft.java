@@ -226,6 +226,7 @@ public class NoitaCraft {
         ModSpellComponents.register(modEventBus);
         ModMenuTypes.register(modEventBus);
         ModEntities.register(modEventBus);
+        modEventBus.addListener(ModEntities::registerAttributes);
         ModFluids.register();
         ModFluidBlocks.FLUID_BLOCKS.register(modEventBus);
         ModFluidItems.FLUID_ITEMS.register(modEventBus);

@@ -35,6 +35,12 @@ public class SpellProjectileRenderer extends EntityRenderer<SpellProjectileEntit
     public void render(SpellProjectileEntity entity, float entityYaw, float partialTick,
                        PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
 
+        // Static projectiles are anchored and convey their visuals through
+        // particles emitted by their behaviour, so no cube is drawn.
+        if (entity.isStaticProjectile()) {
+            return;
+        }
+
         poseStack.pushPose();
 
         // Center the cube (entity position is at its feet)
