@@ -151,6 +151,8 @@
   "action_showtime": "盛大场面",
   "actiondesc_showtime": "在周围随机生成一连串小爆炸",
 
+  "tooltip.noitacraft.spell.not_implemented": "尚未实现",
+
   "tooltip.noitacraft.material_spell.block": "方块：%s",
   "tooltip.noitacraft.material_spell.blank": "空白（未设置方块）",
   "tooltip.noitacraft.material_spell.uses": "剩余施放次数：%s/%s",

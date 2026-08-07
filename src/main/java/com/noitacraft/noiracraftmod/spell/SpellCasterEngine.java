@@ -23,6 +23,7 @@ import com.noitacraft.noiracraftmod.wand.WandSpellInventory;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
@@ -86,7 +87,7 @@ public final class SpellCasterEngine {
         ctx.setWandInventory(inventory);
         ctx.setCaster(player);
 
-        processPassiveSpells(inventory);
+        processPassiveSpells(inventory, player);
         AlwaysCastPlan alwaysPlan = prepareAlwaysCastModifiers(ctx, alwaysCast);
 
         while (ctx.getRemainingCasts() > 0 && ctx.hasMoreSpells() && !ctx.isForceBreak()) {
@@ -138,6 +139,17 @@ public final class SpellCasterEngine {
             }
 
             SpellData data = item.getSpellData(read.stack());
+            // Conditional (IF_*) cards are flow control: they never consume a read.
+            if (isConditionalCard(data)) {
+                processConditional(ctx, block, data);
+                ctx.markAsCasted(read.stack());
+                continue;
+            }
+            // While an IF_* condition is false, skip cards until IF_ELSE / IF_END.
+            if (block.isConditionalSkipping()) {
+                block.consumeRead();
+                continue;
+            }
             // A saturated Divide By accumulator turns further Divide By cards into
             // free discards until a projectile consumes the factor. This check must
             // precede the generic exhausted-card path: even an exhausted discarded
@@ -193,10 +205,8 @@ public final class SpellCasterEngine {
             case DIVIDE_BY -> processDivide(ctx, block, data, mode);
             case LAMBDA -> processLambda(ctx, block, drafts, read.stack(), data, mode);
             case PASSIVE -> block.consumeRead();
-            case UTILITY, OTHER -> {
-                if (!mode.copy()) block.consumeRead();
-                applyCardCosts(ctx, block, data, mode);
-            }
+            case UTILITY, OTHER ->
+                processUtilityOther(ctx, block, drafts, read.stack(), data, item, mode);
         }
 
         if (!mode.copy() && !mode.alwaysCast() && data.type() != SpellType.PASSIVE) {
@@ -206,6 +216,144 @@ public final class SpellCasterEngine {
             ctx.scheduleUse(read.stack(), item);
         }
         return true;
+    }
+
+    // -------------------------------------------------------------------------
+    // Utility / Other spells (immediate actions, copy decks, conditionals)
+    // -------------------------------------------------------------------------
+
+    private static void processUtilityOther(CastContext ctx, SpellBlockState block,
+                                            List<CastContext.LoadedSpell> drafts,
+                                            ItemStack stack, SpellData data,
+                                            SpellItem item, ProcessingMode mode) {
+        if (!mode.copy()) block.consumeRead();
+        applyCardCosts(ctx, block, data, mode);
+
+        String id = data.id().toUpperCase();
+        if (id.startsWith("ALL_") || id.startsWith("DRAW_") || id.equals("RANDOM_SPELL")
+                || id.equals("GENERATE_RANDOM_DECK_5")) {
+            handleCopyUtility(ctx, block, drafts, stack, data, mode);
+            return;
+        }
+        if (isConditionalCard(data)) {
+            processConditional(ctx, block, data);
+            return;
+        }
+        if (!mode.copy()) {
+            SpellActionHandlers.apply(ctx, data);
+        }
+    }
+
+    private static boolean isConditionalCard(SpellData data) {
+        String id = data.id().toUpperCase();
+        return data.type() == SpellType.OTHER
+            && (id.equals("IF_ENEMY") || id.equals("IF_PROJECTILE")
+                || id.equals("IF_HP") || id.equals("IF_HALF")
+                || id.equals("IF_ELSE") || id.equals("IF_END"));
+    }
+
+    private static void processConditional(CastContext ctx, SpellBlockState block,
+                                           SpellData data) {
+        Player caster = ctx.getCaster();
+        switch (data.id().toUpperCase()) {
+            case "IF_ENEMY" -> {
+                boolean any = caster != null && !caster.level().getEntitiesOfClass(
+                    LivingEntity.class, caster.getBoundingBox().inflate(12))
+                    .stream().allMatch(e -> e == caster);
+                block.evaluateCondition(any);
+            }
+            case "IF_PROJECTILE" -> {
+                boolean any = caster != null && !caster.level().getEntitiesOfClass(
+                    SpellProjectileEntity.class, caster.getBoundingBox().inflate(20))
+                    .stream().allMatch(p -> p.getOwner() == caster);
+                block.evaluateCondition(any);
+            }
+            case "IF_HP" -> block.evaluateCondition(caster != null
+                && caster.getHealth() > caster.getMaxHealth() * 0.5f);
+            case "IF_HALF" -> block.evaluateCondition(caster != null
+                && caster.getHealth() < caster.getMaxHealth() * 0.5f);
+            case "IF_ELSE" -> block.onConditionalElse();
+            case "IF_END" -> block.onConditionalEnd();
+            default -> { }
+        }
+    }
+
+    private static void handleCopyUtility(CastContext ctx, SpellBlockState block,
+                                          List<CastContext.LoadedSpell> drafts,
+                                          ItemStack self, SpellData data,
+                                          ProcessingMode mode) {
+        WandSpellInventory inventory = ctx.getWandInventory();
+        if (inventory == null || inventory.isEmpty()) return;
+        String id = data.id().toUpperCase();
+        ProcessingMode copied = mode.asCopy(false);
+        switch (id) {
+            case "ALL_SPELLS" -> copyAllMatching(ctx, block, drafts, self, inventory,
+                ignored -> true, copied);
+            case "ALL_NUKES" -> copyAllMatching(ctx, block, drafts, self, inventory,
+                d -> d.id().contains("NUKE"), copied);
+            case "ALL_DISCS" -> copyAllMatching(ctx, block, drafts, self, inventory,
+                d -> d.id().contains("DISC"), copied);
+            case "ALL_ROCKETS" -> copyAllMatching(ctx, block, drafts, self, inventory,
+                d -> d.id().contains("ROCKET"), copied);
+            case "ALL_DEATHCROSSES" -> copyAllMatching(ctx, block, drafts, self, inventory,
+                d -> d.id().contains("DEATH_CROSS"), copied);
+            case "ALL_BLACKHOLES" -> copyAllMatching(ctx, block, drafts, self, inventory,
+                d -> d.id().contains("HOLE"), copied);
+            case "ALL_ACID" -> copyAllMatching(ctx, block, drafts, self, inventory,
+                d -> d.id().contains("ACID"), copied);
+            case "GENERATE_RANDOM_DECK_5" ->
+                copyRandom(ctx, block, drafts, self, inventory, 5, copied);
+            case "DRAW_3_RANDOM", "DRAW_RANDOM_X3" ->
+                copyRandom(ctx, block, drafts, self, inventory, 3, copied);
+            default -> copyRandom(ctx, block, drafts, self, inventory, 1, copied);
+        }
+    }
+
+    private static void copyAllMatching(CastContext ctx, SpellBlockState block,
+                                        List<CastContext.LoadedSpell> drafts, ItemStack self,
+                                        WandSpellInventory inventory,
+                                        java.util.function.Predicate<SpellData> predicate,
+                                        ProcessingMode mode) {
+        for (int i = 0; i < inventory.size() && !ctx.isForceBreak(); i++) {
+            ItemStack target = inventory.getStack(i);
+            if (target.isEmpty() || target == self || !(target.getItem() instanceof SpellItem item)) {
+                continue;
+            }
+            SpellData targetData = item.getSpellData(target);
+            if (targetData.id().toUpperCase().contains("WAND_REFRESH")) continue;
+            if (!isCopyableType(targetData.type())) continue;
+            if (!predicate.test(targetData)) continue;
+            copySpell(ctx, block, drafts, target, mode);
+        }
+    }
+
+    private static void copyRandom(CastContext ctx, SpellBlockState block,
+                                   List<CastContext.LoadedSpell> drafts, ItemStack self,
+                                   WandSpellInventory inventory, int count,
+                                   ProcessingMode mode) {
+        List<ItemStack> candidates = new ArrayList<>();
+        for (int i = 0; i < inventory.size(); i++) {
+            ItemStack target = inventory.getStack(i);
+            if (target.isEmpty() || target == self || !(target.getItem() instanceof SpellItem item)) {
+                continue;
+            }
+            SpellData targetData = item.getSpellData(target);
+            if (targetData.id().toUpperCase().contains("WAND_REFRESH")) continue;
+            if (!isCopyableType(targetData.type())) continue;
+            candidates.add(target);
+        }
+        for (int i = 0; i < count && !candidates.isEmpty() && !ctx.isForceBreak(); i++) {
+            copySpell(ctx, block, drafts,
+                candidates.get(RANDOM.nextInt(candidates.size())), mode);
+        }
+    }
+
+    private static boolean isCopyableType(SpellType type) {
+        return type == SpellType.PROJECTILE || type == SpellType.STATIC_PROJECTILE
+            || type == SpellType.MATERIAL || type == SpellType.MODIFIER
+            || type == SpellType.MULTICAST || type == SpellType.DIVIDE_BY
+            || type == SpellType.TRIGGER_HIT || type == SpellType.TRIGGER_TIMER
+            || type == SpellType.TRIGGER_DEATH;
     }
 
     private static void processProjectileLike(CastContext ctx, SpellBlockState block,
@@ -499,6 +647,10 @@ public final class SpellCasterEngine {
         }
         projectile.multiplyDamage(modifier.getDamageModifier());
         projectile.multiplySpeed(modifier.getSpeedModifier());
+        SpellModifierExtras extras = modifier.getExtras();
+        if (extras != null && extras.hasAny()) {
+            projectile.applyModifierExtras(extras);
+        }
     }
 
     public static void applyExecutionData(SpellProjectileEntity projectile,
@@ -531,6 +683,7 @@ public final class SpellCasterEngine {
             .explosion(execution.explosionRadius())
             .remainingApplications(execution.modifierApplications())
             .alwaysCast(data.isAlwaysCast())
+            .extras(execution.extras())
             .build();
     }
 
@@ -557,19 +710,43 @@ public final class SpellCasterEngine {
 
     private record AlwaysCastPlan(List<SpellModifierData> modifiers, float spread) {}
 
-    private static void processPassiveSpells(WandSpellInventory inventory) {
+    private static void processPassiveSpells(WandSpellInventory inventory, Player player) {
         // Passive cards are intentionally scanned from the entire inventory. Their
-        // concrete player effects remain a separate subsystem, but deck position no
-        // longer determines whether a passive is discovered.
+        // effects re-apply on every cast as a lightweight stand-in for a persistent
+        // passive system; deck position no longer determines whether a passive works.
         for (int i = 0; i < inventory.size(); i++) {
             ItemStack stack = inventory.getStack(i);
             if (!stack.isEmpty() && stack.getItem() instanceof SpellItem item) {
                 SpellData data = item.getSpellData(stack);
                 if (data.type() == SpellType.PASSIVE && data.hasUses()) {
-                    // Extension hook for passive-effect services.
+                    applyPassiveEffect(player, data);
                 }
             }
         }
+    }
+
+    private static void applyPassiveEffect(Player caster, SpellData data) {
+        if (caster == null) return;
+        switch (data.id().toUpperCase()) {
+            case "ENERGY_SHIELD", "ENERGY_SHIELD_SECTOR" ->
+                caster.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                    net.minecraft.world.effect.MobEffects.ABSORPTION, 100, 1));
+            case "TORCH", "TORCH_ELECTRIC" ->
+                caster.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                    net.minecraft.world.effect.MobEffects.GLOWING, 100, 0));
+            case "TINY_GHOST" -> summonGhost(caster);
+            default -> { }
+        }
+    }
+
+    private static void summonGhost(Player caster) {
+        if (!(caster.level() instanceof ServerLevel level)) return;
+        com.noitacraft.noiracraftmod.entity.SwarmMinionEntity ghost =
+            new com.noitacraft.noiracraftmod.entity.SwarmMinionEntity(
+                com.noitacraft.noiracraftmod.entity.ModEntities.SWARM_MINION.get(), level);
+        ghost.setPos(caster.getX(), caster.getY() + 1.5, caster.getZ());
+        ghost.configure(caster.getUUID(), 6, 1.0f, true);
+        level.addFreshEntity(ghost);
     }
 
     private static CastingState buildCastingState(CastContext ctx,

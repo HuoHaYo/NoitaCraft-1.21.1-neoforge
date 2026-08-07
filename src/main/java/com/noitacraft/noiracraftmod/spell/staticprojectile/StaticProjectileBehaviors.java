@@ -227,7 +227,7 @@ public final class StaticProjectileBehaviors {
         return new Vec3(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
     }
 
-    private static void placeFluid(ServerLevel level, BlockPos pos, FluidType type, int volume) {
+    public static void placeFluid(ServerLevel level, BlockPos pos, FluidType type, int volume) {
         BlockState state = level.getBlockState(pos);
         if (!state.isAir() && !state.canBeReplaced()) return;
         if (state.getBlock() instanceof FluidBlock) return;

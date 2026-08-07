@@ -279,11 +279,27 @@ public class SpellDefinition {
         int timerDelayTicks = json.has("timer_delay_ticks") ? json.get("timer_delay_ticks").getAsInt() : 60;
         int lifetimeTicks = json.has("lifetime_ticks") ? json.get("lifetime_ticks").getAsInt() : 100;
 
+        // Extended modifier effects (trail / bounce / path / color / piercing / hit-effect / ...).
+        String trail = json.has("trail") ? json.get("trail").getAsString() : "";
+        int bounceCount = json.has("bounce_count") ? json.get("bounce_count").getAsInt() : 0;
+        String pathType = json.has("path_type") ? json.get("path_type").getAsString() : "";
+        int color = json.has("color") ? json.get("color").getAsInt() : 0xFFFFFFFF;
+        boolean piercing = json.has("piercing") && json.get("piercing").getAsBoolean();
+        boolean penetrating = json.has("penetrating") && json.get("penetrating").getAsBoolean();
+        String hitEffect = json.has("hit_effect") ? json.get("hit_effect").getAsString() : "";
+        int lifetimeDelta = json.has("lifetime_delta") ? json.get("lifetime_delta").getAsInt() : 0;
+        float gravityModifier = json.has("gravity_modifier") ? json.get("gravity_modifier").getAsFloat() : 1.0f;
+        float knockback = json.has("knockback") ? json.get("knockback").getAsFloat() : 0.0f;
+        String homingType = json.has("homing_type") ? json.get("homing_type").getAsString() : "";
+        SpellModifierExtras modifierExtras = new SpellModifierExtras(
+            trail, bounceCount, pathType, color, piercing, penetrating, hitEffect,
+            lifetimeDelta, gravityModifier, knockback, homingType);
+
         SpellExecutionData execution = new SpellExecutionData(
             shapeType, triggerType, triggerCount, projectileCount,
             manaCostModifier, damageMultiplier, speedMultiplier, projectileCountMultiplier,
             modifierApplications, explosionRadius, light, homingStrength, criticalChance,
-            timerDelayTicks, lifetimeTicks
+            timerDelayTicks, lifetimeTicks, modifierExtras
         );
 
         // Material spell fields
@@ -374,6 +390,20 @@ public class SpellDefinition {
         }
         if (execution.lifetimeTicks() != 100) {
             json.addProperty("lifetime_ticks", execution.lifetimeTicks());
+        }
+        SpellModifierExtras extras = execution.extras();
+        if (extras != null && extras.hasAny()) {
+            if (!extras.trail().isEmpty()) json.addProperty("trail", extras.trail());
+            if (extras.bounceCount() > 0) json.addProperty("bounce_count", extras.bounceCount());
+            if (!extras.pathType().isEmpty()) json.addProperty("path_type", extras.pathType());
+            if (extras.color() != 0xFFFFFFFF) json.addProperty("color", extras.color());
+            if (extras.piercing()) json.addProperty("piercing", true);
+            if (extras.penetrating()) json.addProperty("penetrating", true);
+            if (!extras.hitEffect().isEmpty()) json.addProperty("hit_effect", extras.hitEffect());
+            if (extras.lifetimeDelta() != 0) json.addProperty("lifetime_delta", extras.lifetimeDelta());
+            if (extras.gravityModifier() != 1.0f) json.addProperty("gravity_modifier", extras.gravityModifier());
+            if (extras.knockback() != 0.0f) json.addProperty("knockback", extras.knockback());
+            if (!extras.homingType().isEmpty()) json.addProperty("homing_type", extras.homingType());
         }
         if (!blockId.isEmpty()) {
             json.addProperty("block_id", blockId);

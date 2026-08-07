@@ -32,12 +32,14 @@ public record SpellExecutionData(
     float homingStrength,
     float criticalChance,
     int timerDelayTicks,
-    int lifetimeTicks
+    int lifetimeTicks,
+    SpellModifierExtras extras
 ) {
     public static final SpellExecutionData DEFAULT = new SpellExecutionData(
         ShapeType.NONE, TriggerType.NONE, 0, 1,
         0.0f, 1.0f, 1.0f, 1.0f, 1,
-        0.0f, false, 0.0f, 0.0f, 60, 100
+        0.0f, false, 0.0f, 0.0f, 60, 100,
+        SpellModifierExtras.DEFAULT
     );
 
     public static Codec<SpellExecutionData> codec() {
@@ -68,7 +70,9 @@ public record SpellExecutionData(
             Codec.FLOAT.optionalFieldOf("homingStrength", 0.0f).forGetter(SpellExecutionData::homingStrength),
             Codec.FLOAT.optionalFieldOf("criticalChance", 0.0f).forGetter(SpellExecutionData::criticalChance),
             Codec.INT.optionalFieldOf("timerDelayTicks", 60).forGetter(SpellExecutionData::timerDelayTicks),
-            Codec.INT.optionalFieldOf("lifetimeTicks", 100).forGetter(SpellExecutionData::lifetimeTicks)
+            Codec.INT.optionalFieldOf("lifetimeTicks", 100).forGetter(SpellExecutionData::lifetimeTicks),
+            SpellModifierExtras.codec().optionalFieldOf("modifierExtras", SpellModifierExtras.DEFAULT)
+                .forGetter(SpellExecutionData::extras)
             ).apply(instance, SpellExecutionData::new)
         );
 
@@ -89,6 +93,7 @@ public record SpellExecutionData(
             buf.writeFloat(data.criticalChance);
             buf.writeInt(data.timerDelayTicks);
             buf.writeInt(data.lifetimeTicks);
+            SpellModifierExtras.streamCodec().encode(buf, data.extras);
             },
             buf -> new SpellExecutionData(
             enumValue(ShapeType.values(), buf.readInt(), ShapeType.NONE),
@@ -105,7 +110,8 @@ public record SpellExecutionData(
             buf.readFloat(),
             buf.readFloat(),
             buf.readInt(),
-            buf.readInt()
+            buf.readInt(),
+            SpellModifierExtras.streamCodec().decode(buf)
             )
         );
     }
@@ -124,6 +130,7 @@ public record SpellExecutionData(
         criticalChance = Math.max(0.0f, Math.min(1.0f, criticalChance));
         timerDelayTicks = Math.max(1, timerDelayTicks);
         lifetimeTicks = Math.max(1, lifetimeTicks);
+        extras = extras == null ? SpellModifierExtras.DEFAULT : extras;
     }
 
     public boolean hasTrigger() {
@@ -134,21 +141,21 @@ public record SpellExecutionData(
         return new SpellExecutionData(newShape, triggerType, triggerCount, projectileCount,
             manaCostModifier, damageMultiplier, speedMultiplier, projectileCountMultiplier,
             modifierApplications, explosionRadius, light, homingStrength, criticalChance,
-            timerDelayTicks, lifetimeTicks);
+            timerDelayTicks, lifetimeTicks, extras);
     }
 
     public SpellExecutionData withTrigger(TriggerType newType, int newCount) {
         return new SpellExecutionData(shape, newType, newCount, projectileCount,
             manaCostModifier, damageMultiplier, speedMultiplier, projectileCountMultiplier,
             modifierApplications, explosionRadius, light, homingStrength, criticalChance,
-            timerDelayTicks, lifetimeTicks);
+            timerDelayTicks, lifetimeTicks, extras);
     }
 
     public SpellExecutionData withProjectileCount(int newCount) {
         return new SpellExecutionData(shape, triggerType, triggerCount, newCount,
             manaCostModifier, damageMultiplier, speedMultiplier, projectileCountMultiplier,
             modifierApplications, explosionRadius, light, homingStrength, criticalChance,
-            timerDelayTicks, lifetimeTicks);
+            timerDelayTicks, lifetimeTicks, extras);
     }
 
     private static <T> T enumValue(T[] values, int ordinal, T fallback) {

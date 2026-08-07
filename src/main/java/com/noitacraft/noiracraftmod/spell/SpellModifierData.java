@@ -25,6 +25,8 @@ public class SpellModifierData {
     private final float explosionRadius;
     private final int remainingApplications;   // How many more spells this can modify
     private final boolean isAlwaysCast;        // Always cast modifiers are applied every cast
+    // Extended data-driven effects (trail / bounce / path / color / piercing / hit-effect / ...)
+    private final SpellModifierExtras extras;
 
     public SpellModifierData(String id, float manaCostModifier, float spreadModifier,
                              int castDelayModifier, int rechargeTimeModifier,
@@ -33,6 +35,20 @@ public class SpellModifierData {
                              boolean isHoming, float homingStrength,
                              boolean isCritical, float criticalChance,
                              float explosionRadius, int remainingApplications, boolean isAlwaysCast) {
+        this(id, manaCostModifier, spreadModifier, castDelayModifier, rechargeTimeModifier,
+            damageModifier, speedModifier, projectileCountModifier, isLight,
+            isHoming, homingStrength, isCritical, criticalChance, explosionRadius,
+            remainingApplications, isAlwaysCast, SpellModifierExtras.DEFAULT);
+    }
+
+    public SpellModifierData(String id, float manaCostModifier, float spreadModifier,
+                             int castDelayModifier, int rechargeTimeModifier,
+                             float damageModifier, float speedModifier,
+                             float projectileCountModifier, boolean isLight,
+                             boolean isHoming, float homingStrength,
+                             boolean isCritical, float criticalChance,
+                             float explosionRadius, int remainingApplications,
+                             boolean isAlwaysCast, SpellModifierExtras extras) {
         this.id = id;
         this.manaCostModifier = manaCostModifier;
         this.spreadModifier = spreadModifier;
@@ -49,6 +65,7 @@ public class SpellModifierData {
         this.explosionRadius = explosionRadius;
         this.remainingApplications = remainingApplications;
         this.isAlwaysCast = isAlwaysCast;
+        this.extras = extras == null ? SpellModifierExtras.DEFAULT : extras;
     }
 
     // Getters
@@ -68,6 +85,7 @@ public class SpellModifierData {
     public float getExplosionRadius() { return explosionRadius; }
     public int getRemainingApplications() { return remainingApplications; }
     public boolean isAlwaysCast() { return isAlwaysCast; }
+    public SpellModifierExtras getExtras() { return extras; }
 
     /**
      * Create a copy with one less remaining application
@@ -82,7 +100,8 @@ public class SpellModifierData {
         return new SpellModifierData(id, manaCostModifier, spreadModifier,
                 castDelayModifier, rechargeTimeModifier, damageModifier, speedModifier,
                 projectileCountModifier, isLight, isHoming, homingStrength,
-                isCritical, criticalChance, explosionRadius, remainingApplications - 1, isAlwaysCast);
+                isCritical, criticalChance, explosionRadius, remainingApplications - 1,
+                isAlwaysCast, extras);
     }
 
     /**
@@ -92,7 +111,8 @@ public class SpellModifierData {
         return new SpellModifierData(id, manaCostModifier, spreadModifier,
                 castDelayModifier, rechargeTimeModifier, damageModifier, speedModifier,
                 projectileCountModifier, isLight, isHoming, homingStrength,
-                isCritical, criticalChance, explosionRadius, remainingApplications + extraApplications, isAlwaysCast);
+                isCritical, criticalChance, explosionRadius, remainingApplications + extraApplications,
+                isAlwaysCast, extras);
     }
 
     /**
@@ -115,6 +135,7 @@ public class SpellModifierData {
         private float explosionRadius = 0;
         private int remainingApplications = 1;
         private boolean isAlwaysCast = false;
+        private SpellModifierExtras extras = SpellModifierExtras.DEFAULT;
 
         public Builder(String id) {
             this.id = id;
@@ -133,13 +154,17 @@ public class SpellModifierData {
         public Builder explosion(float radius) { this.explosionRadius = radius; return this; }
         public Builder remainingApplications(int val) { this.remainingApplications = val; return this; }
         public Builder alwaysCast(boolean val) { this.isAlwaysCast = val; return this; }
+        public Builder extras(SpellModifierExtras val) {
+            this.extras = val == null ? SpellModifierExtras.DEFAULT : val;
+            return this;
+        }
 
         public SpellModifierData build() {
             return new SpellModifierData(id, manaCostModifier, spreadModifier,
                     castDelayModifier, rechargeTimeModifier, damageModifier, speedModifier,
                     projectileCountModifier, isLight, isHoming, homingStrength,
                     isCritical, criticalChance, explosionRadius,
-                    Math.max(1, remainingApplications), isAlwaysCast);
+                    Math.max(1, remainingApplications), isAlwaysCast, extras);
         }
     }
 }

@@ -92,6 +92,8 @@
   "action_showtime": "Showtime",
   "actiondesc_showtime": "Random small explosions erupt around you",
 
+  "tooltip.noitacraft.spell.not_implemented": "Not yet implemented",
+
   "tooltip.noitacraft.material_spell.block": "Block: %s",
   "tooltip.noitacraft.material_spell.blank": "Blank (No Block Set)",
   "tooltip.noitacraft.material_spell.uses": "Remaining Uses: %s/%s",

@@ -38,6 +38,12 @@ public class SpellItem extends Item {
 
         tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.type", formatType(data.type()))
                 .withStyle(ChatFormatting.AQUA));
+
+        // Flag spells whose behaviour is not implemented yet.
+        if (!SpellImplementationStatus.isImplemented(data)) {
+            tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.not_implemented")
+                    .withStyle(ChatFormatting.RED, ChatFormatting.BOLD));
+        }
         tooltipComponents.add(Component.translatable("tooltip.noitacraft.spell.mana_cost", data.manaCost())
                 .withStyle(ChatFormatting.BLUE));
 

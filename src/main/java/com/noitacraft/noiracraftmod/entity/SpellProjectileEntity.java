@@ -8,6 +8,7 @@ import java.util.Map;
 
 import com.noitacraft.noiracraftmod.debug.DebugSnapshots;
 import com.noitacraft.noiracraftmod.debug.DebugTracker;
+import com.noitacraft.noiracraftmod.fluid.FluidType;
 import com.noitacraft.noiracraftmod.spell.CastContext;
 import com.noitacraft.noiracraftmod.spell.SpellData;
 import com.noitacraft.noiracraftmod.spell.SpellModifierData;
@@ -22,6 +23,7 @@ import com.noitacraft.noiracraftmod.wand.ModDataComponents;
 import com.noitacraft.noiracraftmod.wand.WandSpellInventory;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -76,6 +78,21 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
 
     // Transient per-entity state used by static projectile behaviours (walls, rain).
     private final Map<String, Object> staticBehaviorState = new HashMap<>();
+
+    // Modifier extras (from SpellModifierExtras): trail, bounce, path, homing type,
+    // piercing / penetrating, on-hit side effect, gravity and knockback.
+    private String trail = "";
+    private int bouncesLeft = 0;
+    private String pathType = "";
+    private String homingType = "";
+    private boolean piercing = false;
+    private boolean penetrating = false;
+    private String hitEffect = "";
+    private float gravityModifier = 1.0f;
+    private float knockback = 0.0f;
+    private final Map<java.util.UUID, Boolean> penetratedTargets = new HashMap<>();
+    private float pathPhase = 0.0f;
+    private float pathAmp = 0.0f;
 
     public SpellProjectileEntity(EntityType<? extends SpellProjectileEntity> type, Level level) {
         super(type, level);
@@ -251,6 +268,29 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         return this.entityData.get(DATA_EXPLOSION_RADIUS);
     }
 
+    /**
+     * Apply data-driven modifier extras (trail / bounce / path / color / piercing /
+     * hit-effect / lifetime / gravity / knockback / homing type) to this projectile.
+     */
+    public void applyModifierExtras(com.noitacraft.noiracraftmod.spell.SpellModifierExtras extras) {
+        if (extras == null) return;
+        if (!extras.trail().isEmpty()) this.trail = extras.trail();
+        if (extras.bounceCount() > 0) this.bouncesLeft += extras.bounceCount();
+        if (!extras.pathType().isEmpty()) this.pathType = extras.pathType();
+        if (extras.color() != 0xFFFFFFFF) this.setTintColor(extras.color());
+        if (extras.piercing()) this.piercing = true;
+        if (extras.penetrating()) this.penetrating = true;
+        if (!extras.hitEffect().isEmpty()) this.hitEffect = extras.hitEffect();
+        if (extras.lifetimeDelta() != 0) {
+            int lifetime = this.entityData.get(DATA_LIFETIME);
+            this.entityData.set(DATA_LIFETIME, Math.max(1, lifetime + extras.lifetimeDelta()));
+        }
+        this.gravityModifier *= extras.gravityModifier();
+        this.knockback = Math.max(this.knockback, extras.knockback());
+        if (!extras.homingType().isEmpty()) this.homingType = extras.homingType();
+        this.pathAmp += 0.12f;
+    }
+
     public void setSpellChain(List<SpellData> chain) {
         this.spellChain = chain;
     }
@@ -343,15 +383,11 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
             return;
         }
 
-        if (!isStaticProjectile() && this.entityData.get(DATA_HOMING)) {
-            LivingEntity target = findNearestTarget();
-            if (target != null) {
-                float strength = this.entityData.get(DATA_HOMING_STRENGTH);
-                Vec3 currentVel = this.getDeltaMovement();
-                Vec3 targetDir = (new Vec3(target.getX() - this.getX(), target.getEyeY() - this.getY(), target.getZ() - this.getZ())).normalize();
-                Vec3 newVel = currentVel.add(targetDir.scale(strength * 0.1)).normalize().scale(currentVel.length());
-                this.setDeltaMovement(newVel);
-            }
+        if (!isStaticProjectile()) {
+            applyHoming();
+            applyPathMovement();
+            applyGravityModifier();
+            emitTrail();
         }
 
         if (this.entityData.get(DATA_LIGHT)) {
@@ -363,8 +399,119 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         }
     }
 
-    private LivingEntity findNearestTarget() {
+    /** Homing behaviour, refined by homingType when present. */
+    private void applyHoming() {
+        if (!this.entityData.get(DATA_HOMING)) return;
+        float strength = this.entityData.get(DATA_HOMING_STRENGTH);
         double range = 15.0;
+        if ("short".equals(homingType)) { strength = Math.max(strength, 0.35f); range = 8.0; }
+        else if ("full".equals(homingType)) { strength = Math.max(strength, 0.6f); range = 20.0; }
+        else if ("rotate".equals(homingType)) { strength = 0.15f; range = 12.0; }
+        else if ("area".equals(homingType)) { range = 30.0; }
+        else if ("projectile".equals(homingType)) { homeToProjectiles(range); return; }
+
+        LivingEntity target = findNearestTarget(range);
+        if (target != null) {
+            Vec3 currentVel = this.getDeltaMovement();
+            Vec3 targetDir = new Vec3(target.getX() - this.getX(),
+                target.getEyeY() - this.getY(), target.getZ() - this.getZ()).normalize();
+            Vec3 newVel = currentVel.add(targetDir.scale(strength * 0.1))
+                .normalize().scale(currentVel.length());
+            this.setDeltaMovement(newVel);
+        }
+    }
+
+    /** Home toward other projectiles instead of living entities. */
+    private void homeToProjectiles(double range) {
+        SpellProjectileEntity best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (SpellProjectileEntity other : this.level().getEntitiesOfClass(
+                SpellProjectileEntity.class, this.getBoundingBox().inflate(range))) {
+            if (other == this) continue;
+            Entity owner = this.getOwner();
+            if (owner != null && other.getOwner() == owner) continue;
+            double dist = this.distanceToSqr(other);
+            if (dist < bestDist) { bestDist = dist; best = other; }
+        }
+        if (best != null) {
+            Vec3 vel = this.getDeltaMovement();
+            Vec3 dir = best.position().subtract(this.position()).normalize();
+            this.setDeltaMovement(vel.add(dir.scale(0.06)).normalize().scale(vel.length()));
+        }
+    }
+
+    /** Sine / orbit / spiral / pingpong flight-path adjustments. */
+    private void applyPathMovement() {
+        if (pathType.isEmpty() || pathAmp <= 0.0f) return;
+        Vec3 vel = this.getDeltaMovement();
+        double len = vel.length();
+        if (len < 0.01) return;
+        switch (pathType) {
+            case "sine" -> {
+                pathPhase += 0.22f;
+                Vec3 dir = vel.normalize();
+                Vec3 right = dir.yRot((float) (Math.PI / 2));
+                this.setDeltaMovement(right.scale(Math.sin(pathPhase) * pathAmp)
+                    .add(dir.scale(len)));
+            }
+            case "orbit", "spiral" -> {
+                pathPhase += 0.08f;
+                this.setDeltaMovement(vel.yRot((float) Math.sin(pathPhase) * 0.04f));
+            }
+            case "pingpong" -> {
+                if (this.ticksAlive % 60 == 0) {
+                    this.setDeltaMovement(new Vec3(-vel.x, vel.y, -vel.z));
+                }
+            }
+            case "avoiding" -> {
+                LivingEntity target = findNearestTarget(6.0);
+                if (target != null) {
+                    Vec3 away = this.position().subtract(target.position()).normalize();
+                    this.setDeltaMovement(vel.add(away.scale(0.12)).normalize().scale(len));
+                }
+            }
+            default -> { }
+        }
+    }
+
+    /** Apply a gravity multiplier (0 = no gravity, default 1). */
+    private void applyGravityModifier() {
+        if (gravityModifier == 1.0f || isStaticProjectile()) return;
+        Vec3 vel = this.getDeltaMovement();
+        this.setDeltaMovement(new Vec3(vel.x, vel.y - 0.04 * (1.0f - gravityModifier), vel.z));
+    }
+
+    /** Emit a material/particle trail behind the projectile. */
+    private void emitTrail() {
+        if (trail.isEmpty()) return;
+        if (this.ticksAlive % 3 != 0) return;
+        Vec3 pos = this.position();
+        switch (trail) {
+            case "fire" -> this.level().addParticle(ParticleTypes.FLAME, pos.x, pos.y, pos.z, 0, 0, 0);
+            case "burn" -> this.level().addParticle(ParticleTypes.SMOKE, pos.x, pos.y, pos.z, 0, 0, 0);
+            case "rainbow" -> this.level().addParticle(ParticleTypes.WAX_ON, pos.x, pos.y, pos.z, 0, 0, 0);
+            case "spark" -> this.level().addParticle(ParticleTypes.ELECTRIC_SPARK, pos.x, pos.y, pos.z, 0, 0, 0);
+            case "water", "blood", "oil", "acid", "poison", "gunpowder" ->
+                placeTrailFluid(pos);
+            default -> this.level().addParticle(ParticleTypes.ENCHANT, pos.x, pos.y, pos.z, 0, 0, 0);
+        }
+    }
+
+    private void placeTrailFluid(Vec3 pos) {
+        if (!(this.level() instanceof ServerLevel server)) return;
+        FluidType type = switch (trail) {
+            case "blood" -> FluidType.BLOOD;
+            case "oil" -> FluidType.OIL;
+            case "acid" -> FluidType.ACID;
+            case "poison" -> FluidType.POISON;
+            case "gunpowder" -> FluidType.THIN_LIQUID;
+            default -> FluidType.WATER;
+        };
+        StaticProjectileBehaviors.placeFluid(server,
+            BlockPos.containing(pos).below(), type, 3);
+    }
+
+    private LivingEntity findNearestTarget(double range) {
         List<LivingEntity> entities = this.level().getEntitiesOfClass(LivingEntity.class, this.getBoundingBox().inflate(range));
         LivingEntity nearest = null;
         double nearestDist = Double.MAX_VALUE;
@@ -391,6 +538,9 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
         Entity owner = this.getOwner();
         
         if (target == owner) return;
+        // A penetrating projectile only damages each target once.
+        if (penetrating && penetratedTargets.containsKey(target.getUUID())) return;
+        if (penetrating) penetratedTargets.put(target.getUUID(), true);
         
         int damage = this.entityData.get(DATA_DAMAGE);
         
@@ -410,12 +560,20 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
             }
         }
 
+        applyHitEffect(target);
+
         float explosionRadius = this.entityData.get(DATA_EXPLOSION_RADIUS);
 
         fireHitPayload(result);
 
         if (explosionRadius > 0) {
             this.level().explode(this, this.getX(), this.getY(), this.getZ(), explosionRadius, Level.ExplosionInteraction.MOB);
+        }
+
+        // Piercing / penetrating projectiles keep flying.
+        if (piercing || penetrating) {
+            debugOnRemove("hit_entity_pierce");
+            return;
         }
 
         // Fire DEATH payloads before projectile is discarded
@@ -448,10 +606,72 @@ public class SpellProjectileEntity extends AbstractHurtingProjectile {
             this.level().explode(this, this.getX(), this.getY(), this.getZ(), explosionRadius, Level.ExplosionInteraction.MOB);
         }
 
+        // Bouncing projectiles reflect off terrain instead of dying.
+        if (bouncesLeft > 0 && this.level() instanceof ServerLevel server) {
+            bounceOff(result);
+            bouncesLeft--;
+            return;
+        }
+
         // Fire DEATH payloads before projectile is discarded
         fireDeathPayloads();
         debugOnRemove("hit_block");
         this.discard();
+    }
+
+    /** Reflect the projectile velocity off the hit block face. */
+    private void bounceOff(BlockHitResult result) {
+        Vec3 vel = this.getDeltaMovement();
+        Direction face = result.getDirection();
+        Vec3 normal = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
+        double dot = vel.dot(normal);
+        if (Math.abs(dot) < 0.05) {
+            dot = 0.05 * Math.signum(dot == 0 ? 1 : dot);
+        }
+        this.setDeltaMovement(vel.subtract(normal.scale(2 * dot)).scale(0.8));
+        this.level().addParticle(ParticleTypes.CRIT, this.getX(), this.getY(), this.getZ(), 0, 0, 0);
+    }
+
+    /** Apply an on-hit side effect (status / explosion / lightning / ...). */
+    private void applyHitEffect(Entity target) {
+        if (hitEffect.isEmpty() || !(target instanceof LivingEntity living)) return;
+        switch (hitEffect) {
+            case "fire" -> living.igniteForSeconds(4);
+            case "poison" -> living.addEffect(new MobEffectInstance(MobEffects.POISON, 100, 1));
+            case "freeze" -> living.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, 2));
+            case "blindness" -> living.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 100, 0));
+            case "berserk" -> {
+                living.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 100, 0));
+                living.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 100, 0));
+            }
+            case "petrify" -> living.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 200, 5));
+            case "polymorph", "sheep" -> {
+                living.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 200, 0));
+                living.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 200, 3));
+            }
+            case "lightning" -> {
+                living.hurt(this.damageSources().lightningBolt(), 6.0f);
+                living.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 3));
+            }
+            case "explosion" -> this.level().explode(this,
+                target.getX(), target.getY(), target.getZ(), 2.0f, Level.ExplosionInteraction.MOB);
+            case "charm" -> {
+                // Friendly-fire immunity stand-in: briefly calm the target.
+                living.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 1));
+            }
+            case "glow" -> living.addEffect(new MobEffectInstance(MobEffects.GLOWING, 120, 0));
+            case "teleport" -> {
+                Vec3 offset = new Vec3((this.random.nextDouble() - 0.5) * 16,
+                    this.random.nextDouble() * 4, (this.random.nextDouble() - 0.5) * 16);
+                living.teleportTo(living.getX() + offset.x, living.getY() + offset.y,
+                    living.getZ() + offset.z);
+            }
+            default -> { }
+        }
+        if (knockback > 0.0f) {
+            Vec3 push = living.position().subtract(this.position()).normalize().scale(knockback);
+            living.setDeltaMovement(living.getDeltaMovement().add(push));
+        }
     }
 
     private void fireHitPayload(HitResult result) {

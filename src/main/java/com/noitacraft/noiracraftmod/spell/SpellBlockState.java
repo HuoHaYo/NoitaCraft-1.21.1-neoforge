@@ -34,6 +34,10 @@ public final class SpellBlockState {
     private float shapeSpread;
     private int divideFactor = 1;
     private boolean divideLocked;
+
+    /** Conditional (IF_*) control-flow: 0 = normal, 1 = skip until IF_ELSE, 2 = skip until IF_END. */
+    private int conditionalSkip = 0;
+    private boolean ifWasTrue = false;
     private final EnumMap<TriggerType, Integer> pendingTriggers =
         new EnumMap<>(TriggerType.class);
     private List<SpellModifierData> modifiers;
@@ -112,6 +116,35 @@ public final class SpellBlockState {
 
     public int pendingTriggerCount(TriggerType type) {
         return pendingTriggers.getOrDefault(type, 0);
+    }
+
+    // ---- Conditional (IF_*) control-flow ----
+
+    public boolean isConditionalSkipping() {
+        return conditionalSkip != 0;
+    }
+
+    /** Called when an IF_* card is evaluated. */
+    public void evaluateCondition(boolean result) {
+        ifWasTrue = result;
+        if (!result) {
+            conditionalSkip = 1; // skip the then-branch until IF_ELSE / IF_END
+        }
+    }
+
+    /** Called when an IF_ELSE card is read. */
+    public void onConditionalElse() {
+        if (conditionalSkip == 1) {
+            conditionalSkip = 0;      // IF was false -> run the else branch
+        } else if (conditionalSkip == 0 && ifWasTrue) {
+            conditionalSkip = 2;      // IF was true -> skip the else branch
+        }
+    }
+
+    /** Called when an IF_END card is read. */
+    public void onConditionalEnd() {
+        conditionalSkip = 0;
+        ifWasTrue = false;
     }
 
     /**

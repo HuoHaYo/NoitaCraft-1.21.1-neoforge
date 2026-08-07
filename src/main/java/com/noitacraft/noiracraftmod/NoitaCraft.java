@@ -236,6 +236,7 @@ public class NoitaCraft {
 
         NeoForge.EVENT_BUS.register(LootTableModifier.class);
         NeoForge.EVENT_BUS.register(SpawnChestGenerator.class);
+        NeoForge.EVENT_BUS.register(com.noitacraft.noiracraftmod.spell.SpellActionHandlers.TemporaryBlockManager.class);
         NeoForge.EVENT_BUS.register(this);
         modEventBus.addListener(this::addCreative);
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);

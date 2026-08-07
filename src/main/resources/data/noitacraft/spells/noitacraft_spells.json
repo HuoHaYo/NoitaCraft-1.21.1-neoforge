@@ -4095,8 +4095,16 @@
       "spell_count": 1,
       "is_unlimited": false,
       "price": 80,
-      "spawn_levels": ["1", "2", "3"],
-      "spawn_probabilities": [0.6, 0.4, 0.3],
+      "spawn_levels": [
+        "1",
+        "2",
+        "3"
+      ],
+      "spawn_probabilities": [
+        0.6,
+        0.4,
+        0.3
+      ],
       "never_unlimited": true,
       "block_id": "minecraft:dirt",
       "is_fluid": false,
@@ -4116,8 +4124,16 @@
       "spell_count": 1,
       "is_unlimited": false,
       "price": 150,
-      "spawn_levels": ["3", "4", "5"],
-      "spawn_probabilities": [0.4, 0.3, 0.2],
+      "spawn_levels": [
+        "3",
+        "4",
+        "5"
+      ],
+      "spawn_probabilities": [
+        0.4,
+        0.3,
+        0.2
+      ],
       "never_unlimited": true,
       "block_id": "minecraft:iron_block",
       "is_fluid": false,
@@ -4137,8 +4153,16 @@
       "spell_count": 1,
       "is_unlimited": false,
       "price": 130,
-      "spawn_levels": ["2", "3", "4"],
-      "spawn_probabilities": [0.4, 0.3, 0.2],
+      "spawn_levels": [
+        "2",
+        "3",
+        "4"
+      ],
+      "spawn_probabilities": [
+        0.4,
+        0.3,
+        0.2
+      ],
       "never_unlimited": true,
       "block_id": "minecraft:tnt",
       "is_fluid": false,
@@ -4934,7 +4958,8 @@
       "price": 100,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "explosion_radius": 3.0
     },
     {
       "id": "DRONE",
@@ -5910,13 +5935,13 @@
       "name": "$action_i_shot",
       "description": "$actiondesc_i_shot",
       "texture": "i_shot",
-      "type": "UTILITY",
+      "type": "MULTICAST",
       "mana_cost": 40,
       "cast_delay": 0,
       "recharge_time": 0,
       "max_uses": 30,
       "spread": 0.0,
-      "spell_count": 1,
+      "spell_count": 3,
       "is_unlimited": false,
       "price": 130,
       "spawn_levels": [
@@ -5929,20 +5954,21 @@
         0.2,
         0.5
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "shape_type": "I_SHAPE"
     },
     {
       "id": "Y_SHOT",
       "name": "$action_y_shot",
       "description": "$actiondesc_y_shot",
       "texture": "y_shot",
-      "type": "UTILITY",
+      "type": "MULTICAST",
       "mana_cost": 40,
       "cast_delay": 0,
       "recharge_time": 0,
       "max_uses": 30,
       "spread": 0.0,
-      "spell_count": 1,
+      "spell_count": 3,
       "is_unlimited": false,
       "price": 135,
       "spawn_levels": [
@@ -5955,20 +5981,21 @@
         0.2,
         0.5
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "shape_type": "Y_SHAPE"
     },
     {
       "id": "T_SHOT",
       "name": "$action_t_shot",
       "description": "$actiondesc_t_shot",
       "texture": "t_shot",
-      "type": "UTILITY",
+      "type": "MULTICAST",
       "mana_cost": 60,
       "cast_delay": 0,
       "recharge_time": 0,
       "max_uses": 25,
       "spread": 0.0,
-      "spell_count": 1,
+      "spell_count": 3,
       "is_unlimited": false,
       "price": 160,
       "spawn_levels": [
@@ -5981,20 +6008,21 @@
         0.2,
         0.5
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "shape_type": "T_SHAPE"
     },
     {
       "id": "W_SHOT",
       "name": "$action_w_shot",
       "description": "$actiondesc_w_shot",
       "texture": "w_shot",
-      "type": "UTILITY",
+      "type": "MULTICAST",
       "mana_cost": 70,
       "cast_delay": 0,
       "recharge_time": 0,
       "max_uses": 20,
       "spread": 0.0,
-      "spell_count": 1,
+      "spell_count": 3,
       "is_unlimited": false,
       "price": 180,
       "spawn_levels": [
@@ -6009,20 +6037,21 @@
         0.5,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "shape_type": "W_SHAPE"
     },
     {
       "id": "QUAD_SHOT",
       "name": "$action_quad_shot",
       "description": "$actiondesc_quad_shot",
       "texture": "quad_shot",
-      "type": "UTILITY",
+      "type": "MULTICAST",
       "mana_cost": 90,
       "cast_delay": 0,
       "recharge_time": 0,
       "max_uses": 20,
       "spread": 0.0,
-      "spell_count": 1,
+      "spell_count": 4,
       "is_unlimited": false,
       "price": 200,
       "spawn_levels": [
@@ -6035,20 +6064,21 @@
         0.2,
         0.5
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "shape_type": "CIRCLE"
     },
     {
       "id": "PENTA_SHOT",
       "name": "$action_penta_shot",
       "description": "$actiondesc_penta_shot",
       "texture": "penta_shot",
-      "type": "UTILITY",
+      "type": "MULTICAST",
       "mana_cost": 110,
       "cast_delay": 0,
       "recharge_time": 0,
       "max_uses": 20,
       "spread": 0.0,
-      "spell_count": 1,
+      "spell_count": 5,
       "is_unlimited": false,
       "price": 250,
       "spawn_levels": [
@@ -6065,20 +6095,21 @@
         0.5,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "shape_type": "PENTAGRAM"
     },
     {
       "id": "HEXA_SHOT",
       "name": "$action_hexa_shot",
       "description": "$actiondesc_hexa_shot",
       "texture": "hexa_shot",
-      "type": "UTILITY",
+      "type": "MULTICAST",
       "mana_cost": 130,
       "cast_delay": 0,
       "recharge_time": 0,
       "max_uses": 20,
       "spread": 0.0,
-      "spell_count": 1,
+      "spell_count": 6,
       "is_unlimited": false,
       "price": 280,
       "spawn_levels": [
@@ -6095,7 +6126,8 @@
         0.5,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "shape_type": "CIRCLE"
     },
     {
       "id": "SPREAD_REDUCE",
@@ -6221,7 +6253,8 @@
         0.75,
         0.1
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "lifetime_delta": 150
     },
     {
       "id": "LIFETIME_DOWN",
@@ -6251,7 +6284,8 @@
         0.5,
         0.1
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "lifetime_delta": -40
     },
     {
       "id": "NOLLA",
@@ -6282,7 +6316,8 @@
         1.0
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_pyramid"
+      "spawn_requires_flag": "card_unlocked_pyramid",
+      "speed_multiplier": 0.0
     },
     {
       "id": "SLOW_BUT_STEADY",
@@ -6313,7 +6348,9 @@
         0.4
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_maths"
+      "spawn_requires_flag": "card_unlocked_maths",
+      "speed_multiplier": 0.55,
+      "damage_multiplier": 1.5
     },
     {
       "id": "EXPLOSION_REMOVE",
@@ -6341,7 +6378,8 @@
         0.7,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "explosion_radius": 0.0
     },
     {
       "id": "EXPLOSION_TINY",
@@ -6369,7 +6407,8 @@
         0.7,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "explosion_radius": 1.0
     },
     {
       "id": "LASER_EMITTER_WIDER",
@@ -6424,7 +6463,8 @@
         0.5
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_infinite"
+      "spawn_requires_flag": "card_unlocked_infinite",
+      "lifetime_delta": 100000
     },
     {
       "id": "MANA_REDUCE",
@@ -6456,7 +6496,8 @@
         1.0,
         1.0
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "mana_cost_modifier": -5.0
     },
     {
       "id": "BLOOD_MAGIC",
@@ -6595,7 +6636,8 @@
         0.5,
         1.0
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "projectile_count_multiplier": 2.0
     },
     {
       "id": "GRAVITY",
@@ -6625,7 +6667,8 @@
         0.3,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "gravity_modifier": 1.8
     },
     {
       "id": "GRAVITY_ANTI",
@@ -6655,7 +6698,8 @@
         0.3,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "gravity_modifier": 0.0
     },
     {
       "id": "PENETRATE_WALLS",
@@ -6673,7 +6717,8 @@
       "price": 100,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "piercing": true
     },
     {
       "id": "SINEWAVE",
@@ -6699,7 +6744,8 @@
         0.55,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "path_type": "sine"
     },
     {
       "id": "CHAOTIC_ARC",
@@ -6725,7 +6771,8 @@
         0.55,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "path_type": "sine"
     },
     {
       "id": "PINGPONG_PATH",
@@ -6751,7 +6798,8 @@
         0.5,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "path_type": "pingpong"
     },
     {
       "id": "AVOIDING_ARC",
@@ -6777,7 +6825,8 @@
         0.4,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "path_type": "avoiding"
     },
     {
       "id": "FLOATING_ARC",
@@ -6803,7 +6852,8 @@
         0.4,
         0.5
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "path_type": "sine"
     },
     {
       "id": "FLY_DOWNWARDS",
@@ -6829,7 +6879,8 @@
         0.45,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "gravity_modifier": 1.8
     },
     {
       "id": "FLY_UPWARDS",
@@ -6855,7 +6906,8 @@
         0.45,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "gravity_modifier": 0.0
     },
     {
       "id": "HORIZONTAL_ARC",
@@ -6881,7 +6933,8 @@
         0.4,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "path_type": "sine"
     },
     {
       "id": "LINE_ARC",
@@ -6907,7 +6960,8 @@
         0.4,
         0.5
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "path_type": "sine"
     },
     {
       "id": "ORBIT_SHOT",
@@ -6935,7 +6989,8 @@
         0.4,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "path_type": "orbit"
     },
     {
       "id": "SPIRALING_SHOT",
@@ -6963,7 +7018,8 @@
         0.4,
         0.5
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "path_type": "spiral"
     },
     {
       "id": "PHASING_ARC",
@@ -6991,7 +7047,8 @@
         0.6,
         0.1
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "path_type": "sine"
     },
     {
       "id": "TRUE_ORBIT",
@@ -7017,7 +7074,8 @@
         0.3,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "path_type": "orbit"
     },
     {
       "id": "BOUNCE",
@@ -7045,7 +7103,8 @@
         0.4,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "bounce_count": 3
     },
     {
       "id": "REMOVE_BOUNCE",
@@ -7105,7 +7164,9 @@
         0.4,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "homing_type": "full",
+      "homing_strength": 0.6
     },
     {
       "id": "ANTI_HOMING",
@@ -7233,7 +7294,8 @@
         0.4,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "homing_type": "rotate"
     },
     {
       "id": "HOMING_SHOOTER",
@@ -7261,7 +7323,8 @@
         0.2,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "homing_type": "area"
     },
     {
       "id": "AUTOAIM",
@@ -7291,7 +7354,9 @@
         0.4,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "homing_type": "full",
+      "homing_strength": 0.5
     },
     {
       "id": "HOMING_ACCELERATING",
@@ -7319,7 +7384,9 @@
         0.3,
         0.5
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "homing_type": "full",
+      "homing_strength": 0.7
     },
     {
       "id": "HOMING_CURSOR",
@@ -7349,7 +7416,9 @@
         0.4,
         1.0
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "homing_type": "full",
+      "homing_strength": 0.8
     },
     {
       "id": "HOMING_AREA",
@@ -7379,7 +7448,8 @@
         0.7,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "homing_type": "area"
     },
     {
       "id": "HOMING_PROJECTILE",
@@ -7409,7 +7479,8 @@
         0.2,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "homing_type": "projectile"
     },
     {
       "id": "PIERCING_SHOT",
@@ -7439,7 +7510,8 @@
         0.6,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "piercing": true
     },
     {
       "id": "CLIPPING_SHOT",
@@ -7469,7 +7541,8 @@
         0.4,
         0.6
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "piercing": true
     },
     {
       "id": "DAMAGE",
@@ -7527,7 +7600,8 @@
         0.6
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_pyramid"
+      "spawn_requires_flag": "card_unlocked_pyramid",
+      "damage_multiplier": 1.0
     },
     {
       "id": "BLOODLUST",
@@ -7557,7 +7631,8 @@
         0.7,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "damage_multiplier": 1.2
     },
     {
       "id": "DAMAGE_FOREVER",
@@ -7589,7 +7664,8 @@
         0.2,
         0.2
       ],
-      "never_unlimited": true
+      "never_unlimited": true,
+      "damage_multiplier": 1.0
     },
     {
       "id": "CRITICAL_HIT",
@@ -7650,7 +7726,9 @@
         0.5,
         0.6
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "explosion_radius": 3.0,
+      "hit_effect": "explosion"
     },
     {
       "id": "SPELLS_TO_POWER",
@@ -7740,7 +7818,8 @@
         0.6,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "damage_multiplier": 0.0
     },
     {
       "id": "HEAVY_SHOT",
@@ -7766,7 +7845,10 @@
         0.4,
         0.5
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "damage_multiplier": 1.4,
+      "speed_multiplier": 0.8,
+      "knockback": 0.6
     },
     {
       "id": "LIGHT_SHOT",
@@ -7792,7 +7874,9 @@
         0.5,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "damage_multiplier": 0.5,
+      "speed_multiplier": 1.6
     },
     {
       "id": "SHORTLIVED_SHOT",
@@ -7810,7 +7894,8 @@
       "price": 120,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "lifetime_delta": -30
     },
     {
       "id": "KNOCKBACK",
@@ -7834,7 +7919,8 @@
         0.7,
         0.6
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "knockback": 1.2
     },
     {
       "id": "RECOIL",
@@ -7935,7 +8021,8 @@
         0.4,
         1.0
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "speed_multiplier": 1.35
     },
     {
       "id": "DECELERATING_SHOT",
@@ -7961,7 +8048,8 @@
         0.1,
         0.7
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "speed_multiplier": 0.7
     },
     {
       "id": "GORE",
@@ -7979,7 +8067,8 @@
       "price": 100,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "trail": "blood"
     },
     {
       "id": "EXPLOSIVE_PROJECTILE",
@@ -8005,7 +8094,9 @@
         1.0,
         0.8
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "explosion_radius": 2.0,
+      "hit_effect": "explosion"
     },
     {
       "id": "CLUSTERMOD",
@@ -8247,7 +8338,8 @@
         0.6,
         1.0
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "explosion_radius": 2.0
     },
     {
       "id": "NECROMANCY",
@@ -9358,7 +9450,8 @@
         0.8,
         0.7
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "lightning"
     },
     {
       "id": "MATTER_EATER",
@@ -9388,7 +9481,8 @@
         0.2,
         0.2
       ],
-      "never_unlimited": true
+      "never_unlimited": true,
+      "piercing": true
     },
     {
       "id": "FREEZE",
@@ -9416,7 +9510,8 @@
         0.9,
         0.8
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "freeze"
     },
     {
       "id": "HITFX_BURNING_CRITICAL_HIT",
@@ -9444,7 +9539,9 @@
         0.2,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "critical_chance": 0.5,
+      "hit_effect": "fire"
     },
     {
       "id": "HITFX_CRITICAL_WATER",
@@ -9472,7 +9569,9 @@
         0.4,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "critical_chance": 0.4,
+      "trail": "water"
     },
     {
       "id": "HITFX_CRITICAL_OIL",
@@ -9500,7 +9599,9 @@
         0.2,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "critical_chance": 0.4,
+      "trail": "oil"
     },
     {
       "id": "HITFX_CRITICAL_BLOOD",
@@ -9528,7 +9629,9 @@
         0.2,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "critical_chance": 0.4,
+      "trail": "blood"
     },
     {
       "id": "HITFX_TOXIC_CHARM",
@@ -9556,7 +9659,8 @@
         0.3,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "charm"
     },
     {
       "id": "HITFX_EXPLOSION_SLIME",
@@ -9584,7 +9688,9 @@
         0.2,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "explosion_radius": 2.0,
+      "hit_effect": "explosion"
     },
     {
       "id": "HITFX_EXPLOSION_SLIME_GIGA",
@@ -9612,7 +9718,9 @@
         0.3,
         0.1
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "explosion_radius": 4.0,
+      "hit_effect": "explosion"
     },
     {
       "id": "HITFX_EXPLOSION_ALCOHOL",
@@ -9640,7 +9748,9 @@
         0.2,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "explosion_radius": 2.0,
+      "hit_effect": "explosion"
     },
     {
       "id": "HITFX_EXPLOSION_ALCOHOL_GIGA",
@@ -9668,7 +9778,9 @@
         0.1,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "explosion_radius": 4.0,
+      "hit_effect": "explosion"
     },
     {
       "id": "HITFX_PETRIFY",
@@ -9696,7 +9808,8 @@
         0.2,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "petrify"
     },
     {
       "id": "ROCKET_DOWNWARDS",
@@ -9724,7 +9837,9 @@
         0.7,
         0.7
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "path_type": "sine",
+      "gravity_modifier": 1.5
     },
     {
       "id": "ROCKET_OCTAGON",
@@ -9750,7 +9865,8 @@
         0.6,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "path_type": "orbit"
     },
     {
       "id": "FIZZLE",
@@ -9804,7 +9920,10 @@
         0.8,
         0.8
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "bounce_count": 2,
+      "hit_effect": "explosion",
+      "explosion_radius": 2.0
     },
     {
       "id": "BOUNCE_SPARK",
@@ -9832,7 +9951,9 @@
         0.6,
         0.6
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "bounce_count": 2,
+      "trail": "spark"
     },
     {
       "id": "BOUNCE_LASER",
@@ -9858,7 +9979,8 @@
         0.8,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "bounce_count": 2
     },
     {
       "id": "BOUNCE_LASER_EMITTER",
@@ -9884,7 +10006,8 @@
         0.8,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "bounce_count": 3
     },
     {
       "id": "BOUNCE_LARPA",
@@ -9910,7 +10033,9 @@
         0.6,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "bounce_count": 2,
+      "path_type": "sine"
     },
     {
       "id": "BOUNCE_SMALL_EXPLOSION",
@@ -9936,7 +10061,10 @@
         0.3,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "bounce_count": 2,
+      "hit_effect": "explosion",
+      "explosion_radius": 1.0
     },
     {
       "id": "BOUNCE_LIGHTNING",
@@ -9962,7 +10090,9 @@
         0.3,
         0.6
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "bounce_count": 2,
+      "hit_effect": "lightning"
     },
     {
       "id": "BOUNCE_HOLE",
@@ -9990,7 +10120,8 @@
         0.4,
         0.1
       ],
-      "never_unlimited": true
+      "never_unlimited": true,
+      "bounce_count": 2
     },
     {
       "id": "FIREBALL_RAY",
@@ -10431,7 +10562,8 @@
         0.3
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_dragon"
+      "spawn_requires_flag": "card_unlocked_dragon",
+      "path_type": "orbit"
     },
     {
       "id": "ORBIT_FIREBALLS",
@@ -10462,7 +10594,8 @@
         0.2
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_dragon"
+      "spawn_requires_flag": "card_unlocked_dragon",
+      "path_type": "orbit"
     },
     {
       "id": "ORBIT_NUKES",
@@ -10493,7 +10626,8 @@
         1.0
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_dragon"
+      "spawn_requires_flag": "card_unlocked_dragon",
+      "path_type": "orbit"
     },
     {
       "id": "ORBIT_LASERS",
@@ -10524,7 +10658,8 @@
         0.2
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_dragon"
+      "spawn_requires_flag": "card_unlocked_dragon",
+      "path_type": "orbit"
     },
     {
       "id": "ORBIT_LARPA",
@@ -10553,7 +10688,8 @@
         0.2
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_dragon"
+      "spawn_requires_flag": "card_unlocked_dragon",
+      "path_type": "orbit"
     },
     {
       "id": "CHAIN_SHOT",
@@ -10579,7 +10715,8 @@
         0.6,
         0.8
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "piercing": true
     },
     {
       "id": "HITFX_OILED_FREEZE",
@@ -10597,7 +10734,8 @@
       "price": 70,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "freeze"
     },
     {
       "id": "ALCOHOL_SHOT",
@@ -10615,7 +10753,8 @@
       "price": 70,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "fire"
     },
     {
       "id": "FREEZE_IF_WET_SHOOTER",
@@ -10633,7 +10772,8 @@
       "price": 140,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "freeze"
     },
     {
       "id": "BLINDNESS",
@@ -10651,7 +10791,8 @@
       "price": 100,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "blindness"
     },
     {
       "id": "TELEPORTATION",
@@ -10669,7 +10810,8 @@
       "price": 100,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "teleport"
     },
     {
       "id": "TELEPATHY",
@@ -10717,7 +10859,8 @@
         0.4,
         0.8
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "lightning"
     },
     {
       "id": "ARC_FIRE",
@@ -10747,7 +10890,8 @@
         0.5,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "fire"
     },
     {
       "id": "ARC_GUNPOWDER",
@@ -10777,7 +10921,8 @@
         0.4,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "trail": "gunpowder"
     },
     {
       "id": "ARC_POISON",
@@ -10807,7 +10952,8 @@
         0.2,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "poison"
     },
     {
       "id": "CRUMBLING_EARTH_PROJECTILE",
@@ -10837,7 +10983,8 @@
         0.4,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "piercing": true
     },
     {
       "id": "POLYMORPH",
@@ -10855,7 +11002,8 @@
       "price": 100,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "polymorph"
     },
     {
       "id": "BERSERK",
@@ -10873,7 +11021,8 @@
       "price": 100,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "berserk"
     },
     {
       "id": "CHARM",
@@ -10891,7 +11040,8 @@
       "price": 100,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "charm"
     },
     {
       "id": "X_RAY",
@@ -10943,7 +11093,8 @@
       "price": 150,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "glow"
     },
     {
       "id": "ACID",
@@ -10961,7 +11112,9 @@
       "price": 100,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "trail": "acid",
+      "hit_effect": "poison"
     },
     {
       "id": "UNSTABLE_GUNPOWDER",
@@ -10987,7 +11140,8 @@
         0.4,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "trail": "gunpowder"
     },
     {
       "id": "ACID_TRAIL",
@@ -11017,7 +11171,8 @@
         0.3,
         0.4
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "trail": "acid"
     },
     {
       "id": "POISON_TRAIL",
@@ -11043,7 +11198,8 @@
         0.3,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "trail": "poison"
     },
     {
       "id": "OIL_TRAIL",
@@ -11069,7 +11225,8 @@
         0.3,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "trail": "oil"
     },
     {
       "id": "WATER_TRAIL",
@@ -11097,7 +11254,8 @@
         0.3,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "trail": "water"
     },
     {
       "id": "BLOOD_TRAIL",
@@ -11115,7 +11273,8 @@
       "price": 160,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "trail": "blood"
     },
     {
       "id": "GUNPOWDER_TRAIL",
@@ -11141,7 +11300,8 @@
         0.3,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "trail": "gunpowder"
     },
     {
       "id": "FIRE_TRAIL",
@@ -11171,7 +11331,8 @@
         0.3,
         0.2
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "trail": "fire"
     },
     {
       "id": "BURN_TRAIL",
@@ -11197,7 +11358,8 @@
         0.3,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "trail": "burn"
     },
     {
       "id": "TORCH",
@@ -11343,7 +11505,8 @@
         0.4,
         0.3
       ],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "piercing": true
     },
     {
       "id": "TINY_GHOST",
@@ -11411,7 +11574,8 @@
       "price": 100,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "bounce_count": 1
     },
     {
       "id": "BEE",
@@ -11447,7 +11611,8 @@
       "price": 100,
       "spawn_levels": [],
       "spawn_probabilities": [],
-      "never_unlimited": false
+      "never_unlimited": false,
+      "hit_effect": "sheep"
     },
     {
       "id": "MISFIRE",
@@ -13022,7 +13187,8 @@
         0.2
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_paint"
+      "spawn_requires_flag": "card_unlocked_paint",
+      "color": 4294914096
     },
     {
       "id": "COLOUR_ORANGE",
@@ -13049,7 +13215,8 @@
         0.4
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_paint"
+      "spawn_requires_flag": "card_unlocked_paint",
+      "color": 4294944000
     },
     {
       "id": "COLOUR_GREEN",
@@ -13076,7 +13243,8 @@
         0.1
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_paint"
+      "spawn_requires_flag": "card_unlocked_paint",
+      "color": 4281401136
     },
     {
       "id": "COLOUR_YELLOW",
@@ -13103,7 +13271,8 @@
         0.1
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_paint"
+      "spawn_requires_flag": "card_unlocked_paint",
+      "color": 4294959168
     },
     {
       "id": "COLOUR_PURPLE",
@@ -13130,7 +13299,8 @@
         0.4
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_paint"
+      "spawn_requires_flag": "card_unlocked_paint",
+      "color": 4290789631
     },
     {
       "id": "COLOUR_BLUE",
@@ -13157,7 +13327,8 @@
         0.1
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_paint"
+      "spawn_requires_flag": "card_unlocked_paint",
+      "color": 4282417407
     },
     {
       "id": "COLOUR_RAINBOW",
@@ -13186,7 +13357,8 @@
         0.2
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_paint"
+      "spawn_requires_flag": "card_unlocked_paint",
+      "trail": "rainbow"
     },
     {
       "id": "COLOUR_INVIS",
@@ -13215,7 +13387,8 @@
         0.1
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_paint"
+      "spawn_requires_flag": "card_unlocked_paint",
+      "color": 0
     },
     {
       "id": "RAINBOW_TRAIL",
@@ -13238,7 +13411,8 @@
         0.0
       ],
       "never_unlimited": false,
-      "spawn_requires_flag": "card_unlocked_rainbow_trail"
+      "spawn_requires_flag": "card_unlocked_rainbow_trail",
+      "trail": "rainbow"
     },
     {
       "id": "DIVIDE_BY_2",
@@ -13255,10 +13429,22 @@
       "is_unlimited": false,
       "price": 130,
       "spawn_levels": [
-        "0", "1", "2", "3", "4", "5", "6"
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
       ],
       "spawn_probabilities": [
-        0.6, 0.6, 0.6, 0.8, 0.8, 0.8, 0.8
+        0.6,
+        0.6,
+        0.6,
+        0.8,
+        0.8,
+        0.8,
+        0.8
       ],
       "never_unlimited": false
     },
@@ -13277,10 +13463,18 @@
       "is_unlimited": false,
       "price": 160,
       "spawn_levels": [
-        "2", "3", "4", "5", "6"
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
       ],
       "spawn_probabilities": [
-        0.4, 0.5, 0.6, 0.8, 0.8
+        0.4,
+        0.5,
+        0.6,
+        0.8,
+        0.8
       ],
       "never_unlimited": false
     },
@@ -13299,10 +13493,16 @@
       "is_unlimited": false,
       "price": 200,
       "spawn_levels": [
-        "3", "4", "5", "6"
+        "3",
+        "4",
+        "5",
+        "6"
       ],
       "spawn_probabilities": [
-        0.3, 0.4, 0.6, 0.8
+        0.3,
+        0.4,
+        0.6,
+        0.8
       ],
       "never_unlimited": false
     },
@@ -13321,10 +13521,14 @@
       "is_unlimited": false,
       "price": 260,
       "spawn_levels": [
-        "4", "5", "6"
+        "4",
+        "5",
+        "6"
       ],
       "spawn_probabilities": [
-        0.2, 0.4, 0.8
+        0.2,
+        0.4,
+        0.8
       ],
       "never_unlimited": false
     },
@@ -13370,8 +13574,24 @@
       "is_unlimited": true,
       "lifetime_ticks": 200,
       "price": 200,
-      "spawn_levels": ["0", "1", "2", "3", "4", "5", "6"],
-      "spawn_probabilities": [0.3, 0.4, 0.4, 0.3, 0.3, 0.2, 0.1],
+      "spawn_levels": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "spawn_probabilities": [
+        0.3,
+        0.4,
+        0.4,
+        0.3,
+        0.3,
+        0.2,
+        0.1
+      ],
       "never_unlimited": false
     },
     {
@@ -13389,8 +13609,22 @@
       "is_unlimited": true,
       "lifetime_ticks": 200,
       "price": 220,
-      "spawn_levels": ["1", "2", "3", "4", "5", "6"],
-      "spawn_probabilities": [0.3, 0.4, 0.4, 0.3, 0.3, 0.2],
+      "spawn_levels": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "spawn_probabilities": [
+        0.3,
+        0.4,
+        0.4,
+        0.3,
+        0.3,
+        0.2
+      ],
       "never_unlimited": false
     },
     {
@@ -13408,8 +13642,24 @@
       "is_unlimited": true,
       "lifetime_ticks": 200,
       "price": 180,
-      "spawn_levels": ["0", "1", "2", "3", "4", "5", "6"],
-      "spawn_probabilities": [0.3, 0.4, 0.4, 0.3, 0.3, 0.2, 0.1],
+      "spawn_levels": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "spawn_probabilities": [
+        0.3,
+        0.4,
+        0.4,
+        0.3,
+        0.3,
+        0.2,
+        0.1
+      ],
       "never_unlimited": false
     },
     {
@@ -13427,8 +13677,22 @@
       "is_unlimited": true,
       "lifetime_ticks": 200,
       "price": 200,
-      "spawn_levels": ["1", "2", "3", "4", "5", "6"],
-      "spawn_probabilities": [0.3, 0.4, 0.4, 0.3, 0.3, 0.2],
+      "spawn_levels": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "spawn_probabilities": [
+        0.3,
+        0.4,
+        0.4,
+        0.3,
+        0.3,
+        0.2
+      ],
       "never_unlimited": false
     },
     {
@@ -13446,8 +13710,22 @@
       "is_unlimited": true,
       "lifetime_ticks": 200,
       "price": 240,
-      "spawn_levels": ["1", "2", "3", "4", "5", "6"],
-      "spawn_probabilities": [0.3, 0.4, 0.4, 0.3, 0.3, 0.2],
+      "spawn_levels": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "spawn_probabilities": [
+        0.3,
+        0.4,
+        0.4,
+        0.3,
+        0.3,
+        0.2
+      ],
       "never_unlimited": false
     },
     {
@@ -13465,8 +13743,22 @@
       "is_unlimited": true,
       "lifetime_ticks": 200,
       "price": 220,
-      "spawn_levels": ["1", "2", "3", "4", "5", "6"],
-      "spawn_probabilities": [0.3, 0.4, 0.4, 0.3, 0.3, 0.2],
+      "spawn_levels": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "spawn_probabilities": [
+        0.3,
+        0.4,
+        0.4,
+        0.3,
+        0.3,
+        0.2
+      ],
       "never_unlimited": false
     },
     {
@@ -13484,8 +13776,20 @@
       "is_unlimited": true,
       "lifetime_ticks": 200,
       "price": 240,
-      "spawn_levels": ["2", "3", "4", "5", "6"],
-      "spawn_probabilities": [0.3, 0.4, 0.4, 0.3, 0.2],
+      "spawn_levels": [
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "spawn_probabilities": [
+        0.3,
+        0.4,
+        0.4,
+        0.3,
+        0.2
+      ],
       "never_unlimited": false
     },
     {
@@ -13503,8 +13807,16 @@
       "is_unlimited": true,
       "lifetime_ticks": 200,
       "price": 300,
-      "spawn_levels": ["4", "5", "6"],
-      "spawn_probabilities": [0.3, 0.4, 0.3],
+      "spawn_levels": [
+        "4",
+        "5",
+        "6"
+      ],
+      "spawn_probabilities": [
+        0.3,
+        0.4,
+        0.3
+      ],
       "never_unlimited": false
     },
     {
@@ -13522,8 +13834,18 @@
       "is_unlimited": true,
       "lifetime_ticks": 60,
       "price": 180,
-      "spawn_levels": ["3", "4", "5", "6"],
-      "spawn_probabilities": [0.4, 0.5, 0.4, 0.3],
+      "spawn_levels": [
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "spawn_probabilities": [
+        0.4,
+        0.5,
+        0.4,
+        0.3
+      ],
       "never_unlimited": false
     }
   ]
